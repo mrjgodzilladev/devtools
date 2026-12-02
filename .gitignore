@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.npm-cache/
+*.zip
+.env*
+*.local
+docs/screenshots/
+core
+core.[0-9]*
