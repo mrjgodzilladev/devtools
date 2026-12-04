@@ -2,8 +2,8 @@ import type { Pair } from './tools/registry'
 
 export const errors: Record<string, Pair> = {
   limit: [
-    'The input or output exceeds the size limit.',
-    'A entrada ou saída excede o limite de tamanho.',
+    'Too much data. Try a smaller input.',
+    'O tamanho passou do limite. Tente com menos dados.',
   ],
   depth: [
     'JSON formatting supports up to 100 nested levels.',
@@ -15,19 +15,19 @@ export const errors: Record<string, Pair> = {
   ],
   base64: [
     'Invalid Base64 alphabet, length or padding.',
-    'Alfabeto, comprimento ou preenchimento Base64 inválido.',
+    'Base64 inválido. Confira os caracteres, o tamanho e os sinais de = no fim.',
   ],
   utf8: [
     'The decoded bytes do not form valid UTF-8 text.',
     'Os bytes decodificados não formam texto UTF-8 válido.',
   ],
   url: [
-    'Invalid URL component or percent escape.',
-    'Componente de URL ou sequência percentual inválida.',
+    'Invalid URL component. Check any % escapes.',
+    'Componente de URL inválido. Confira as sequências com %.',
   ],
   jwt: [
-    'Malformed compact JWT header, payload or signature segment.',
-    'Segmento de cabeçalho, conteúdo ou assinatura do JWT malformado.',
+    'Invalid JWT. Check the header, payload, and signature segments.',
+    'JWT inválido. Confira os trechos de cabeçalho, payload e assinatura.',
   ],
   color: [
     'Use #RGB, #RRGGBB, rgb(0, 0, 0) or hsl(0, 0%, 0%).',
@@ -51,10 +51,10 @@ export const errors: Record<string, Pair> = {
   ],
   timeout: [
     'The expression exceeded the time limit. Try a simpler pattern.',
-    'A expressão excedeu o tempo limite. Tente um padrão mais simples.',
+    'A expressão demorou demais. Tente um padrão mais simples.',
   ],
   operation: [
-    'This operation failed. Check browser support and use HTTPS or localhost.',
-    'A operação falhou. Confira o suporte do navegador e use HTTPS ou localhost.',
+    'Could not process the input. Check browser support and use HTTPS or localhost.',
+    'Não foi possível processar a entrada. Confira se o navegador é compatível e use HTTPS ou localhost.',
   ],
 }

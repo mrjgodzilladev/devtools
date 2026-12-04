@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Rewrite the READMEs, tool labels, and help text in English and Brazilian Portuguese.
+- Keep test history in the audit and put everyday commands in the guides.
+
 - Show validation errors in the input pane and allow keyboard focus on scrollable results.
 - Bind browser checks to the rendered tool and require an explicit GitHub Pages dispatch.
 

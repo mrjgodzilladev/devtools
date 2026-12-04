@@ -1,3 +1,4 @@
+import { useId, useState } from 'react'
 import type { Language } from './transforms'
 import type { ToolId } from './registry'
 
@@ -15,6 +16,7 @@ interface Props {
   finalResult: Result | undefined
   copy: (text: string) => void
   feedback: string
+  transfer?: (value: string, target: string) => void
 }
 
 export function ToolResult({
@@ -23,9 +25,12 @@ export function ToolResult({
   finalResult,
   copy,
   feedback,
+  transfer,
 }: Props) {
   const t = (english: string, portuguese: string) =>
     language === 'pt' ? portuguese : english
+  const title = useId()
+  const [target, setTarget] = useState('pipeline')
   const output =
     finalResult?.text ??
     finalResult?.lines?.map((line) => line.value).join('\n')
@@ -41,9 +46,13 @@ export function ToolResult({
   }
 
   return (
-    <section className="pane" aria-labelledby="result-title">
+    <section
+      className="pane"
+      aria-label={t('Result', 'Resultado')}
+      data-result-pane
+    >
       <div className="pane-head">
-        <h2 id="result-title">{t('Result', 'Resultado')}</h2>
+        <h2 id={title}>{t('Result', 'Resultado')}</h2>
         <div className="actions">
           {id === 'uuid' && output && (
             <button type="button" onClick={download}>
@@ -63,6 +72,29 @@ export function ToolResult({
         className="pane-body results"
         data-metrics={id === 'text-counter' ? true : undefined}
       >
+        {transfer && finalResult && output !== undefined && (
+          <div className="studio-actions">
+            <select
+              aria-label={t('Transfer destination', 'Destino da transferência')}
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+            >
+              <option value="pipeline">Pipeline Studio</option>
+              <option value="base64">Base64</option>
+              <option value="hash">
+                {t('Hash Generator', 'Gerador de hash')}
+              </option>
+              <option value="text-counter">
+                {t('Text Counter', 'Contador de texto')}
+              </option>
+            </select>
+            <button type="button" onClick={() => transfer(output, target)}>
+              {target === 'pipeline'
+                ? t('Send to Pipeline Studio', 'Enviar ao Pipeline Studio')
+                : t('Open result in tool', 'Abrir resultado na ferramenta')}
+            </button>
+          </div>
+        )}
         <p className="copy-feedback" role="status">
           {feedback}
         </p>
@@ -95,7 +127,9 @@ export function ToolResult({
           </div>
         ))}
         {!finalResult && (
-          <p className="empty">{t('No result yet.', 'Ainda sem resultado.')}</p>
+          <p className="empty">
+            {t('Results appear here.', 'O resultado aparece aqui.')}
+          </p>
         )}
       </div>
     </section>

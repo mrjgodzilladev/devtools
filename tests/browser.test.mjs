@@ -49,7 +49,7 @@ test(
     const child = spawn(
       process.env.CHROMEDRIVER ?? 'chromedriver',
       ['--port=9515'],
-      { stdio: 'ignore' },
+      { stdio: 'inherit' },
     )
     context.after(() => child.kill())
     await once(child, 'spawn')
@@ -62,7 +62,6 @@ test(
             binary: process.env.CHROME_BINARY ?? '/usr/bin/chromium',
             args: [
               '--headless',
-              '--no-sandbox',
               '--disable-dev-shm-usage',
               '--window-size=1440,1000',
             ],
@@ -76,13 +75,18 @@ test(
     const execute = (script, ...args) =>
       driver(session + '/execute/sync', { script, args })
     const navigate = (route) => driver(session + '/url', { url: main + route })
-    const located = async (selector) =>
-      (
-        await driver(session + '/element', {
+    const located = (selector) =>
+      until(async () => {
+        const entries = await driver(session + '/elements', {
           using: 'css selector',
           value: selector,
         })
-      )[elementKey]
+        for (const entry of entries) {
+          const id = entry[elementKey]
+          if (await driver(session + '/element/' + id + '/displayed')) return id
+        }
+        throw new Error('Visible element unavailable: ' + selector)
+      })
     const click = async (selector) =>
       driver(session + '/element/' + (await located(selector)) + '/click', {})
     const type = async (selector, text) =>
@@ -102,22 +106,24 @@ test(
       )
 
     await navigate('')
+    await body(/Productivity Studio/)
+    await navigate('#/tools')
     await body(/All tools/)
     assert.equal(
       await execute("return document.querySelectorAll('.tool-entry').length"),
-      12,
+      20,
     )
     await click('.filters button:nth-child(2)')
     assert.equal(
       await execute("return document.querySelectorAll('.tool-entry').length"),
-      2,
+      7,
     )
     await type('.catalog-search input', 'no such tool')
     await body(/No tools match/)
     await click('.catalog-empty button')
     assert.equal(
       await execute("return document.querySelectorAll('.tool-entry').length"),
-      12,
+      20,
     )
     await capture('home-light')
     await execute(
@@ -133,14 +139,14 @@ test(
     await execute(
       "Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.copied=value}}})",
     )
-    await click('section[aria-labelledby=result-title] .pane-head button')
+    await click('[data-result-pane] .pane-head button')
     await body(/Copied\./)
     assert.match(await execute('return window.copied'), /9007199254740993/)
     await execute(
       "Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}})",
     )
-    await click('section[aria-labelledby=result-title] .pane-head button')
-    await body(/Clipboard unavailable/)
+    await click('[data-result-pane] .pane-head button')
+    await body(/Select and copy the result manually/)
     await click('.tool-title .star')
 
     await execute(
@@ -204,7 +210,7 @@ test(
       'window.Worker=class { postMessage() {} terminate() { window.terminated=true } }',
     )
     await click('button[type=submit]')
-    await body(/excedeu o tempo/)
+    await body(/demorou demais/)
     await until(() => located('form [role=alert]'))
     await capture('regex-timeout')
     assert.equal(await execute('return window.terminated'), true)
@@ -212,7 +218,7 @@ test(
     await click('.pane-body .actions button[type=button]')
     assert.equal(
       await execute(
-        "return document.querySelector('button[type=submit]').disabled",
+        "return document.querySelector('.workbench[data-tool=regex] button[type=submit]').disabled",
       ),
       false,
     )
@@ -242,7 +248,7 @@ test(
       if (id !== 'text-counter') await click(bench + ' button[type=submit]')
       await until(async () => {
         const output = await execute(
-          'return Array.from(document.querySelectorAll(".results pre"), el => el.textContent).join(String.fromCharCode(10))',
+          'return Array.from(document.querySelectorAll(".results pre"), el => el.closest("[hidden]") ? "" : el.textContent).filter(Boolean).join(String.fromCharCode(10))',
         )
         assert.match(output, expected, id)
       })
@@ -254,7 +260,7 @@ test(
       await body(
         {
           favorites: /Favoritas/,
-          privacy: /Entradas e resultados ficam na memória/,
+          privacy: /O processamento roda neste dispositivo/,
           about: /Sobre o DevTools/,
           shortcuts: /Atalhos de teclado/,
         }[route],
@@ -265,7 +271,7 @@ test(
     }
 
     await navigate('#/')
-    await body(/Todas as ferramentas/)
+    await body(/Developer/)
     const viewport = (width, height) =>
       driver(session + '/goog/cdp/execute', {
         cmd: 'Emulation.setDeviceMetricsOverride',
@@ -283,13 +289,20 @@ test(
       [1920, 1080],
     ]) {
       await viewport(width, height)
-      for (const route of ['#/', '#/tools/json', '#/tools/text-counter']) {
+      for (const route of [
+        '#/',
+        '#/tools',
+        '#/tools/json',
+        '#/tools/text-counter',
+      ]) {
         await navigate(route)
         await until(() =>
           located(
             route === '#/'
-              ? '.tool-index'
-              : `.workbench[data-tool="${route.split('/').at(-1)}"]`,
+              ? '.studio-hero'
+              : route === '#/tools'
+                ? '.tool-index'
+                : `.workbench[data-tool="${route.split('/').at(-1)}"]`,
           ),
         )
         assert.equal(
@@ -305,6 +318,174 @@ test(
           )
       }
     }
+    const action = async (label) => {
+      const selector = await execute(
+        `
+        const button = [...document.querySelectorAll('button')].find(item =>
+          item.textContent.trim() === arguments[0] && !item.closest('[hidden]') && item.getClientRects().length)
+        if (!button) return null
+        button.dataset.testAction = 'active'
+        return 'button[data-test-action="active"]'
+      `,
+        label,
+      )
+      assert.ok(selector, label)
+      try {
+        await click(selector)
+      } finally {
+        await execute(
+          "document.querySelector('[data-test-action=active]')?.removeAttribute('data-test-action')",
+        )
+      }
+    }
+    const selectOption = (selector, value) =>
+      execute(
+        `
+      const select = document.querySelector(arguments[0])
+      select.value = arguments[1]
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    `,
+        selector,
+        value,
+      )
+    await driver(session + '/refresh', {})
+    await navigate('#/workspace')
+    await body(/Workspace/)
+    await selectOption('[aria-label=Idioma]', 'en')
+    await selectOption('[aria-label=Theme]', 'light')
+    await action('New tab')
+    await until(() => located('.workbench[data-tool=json] textarea'))
+    await type(
+      '.workbench[data-tool=json] textarea',
+      '{"fictional":"orchard-v2","count":3}',
+    )
+    await selectOption('.workbench[data-tool=json] select', '2')
+    await click('.workbench[data-tool=json] button[type=submit]')
+    await body(/Valid JSON/)
+    await capture('v2-workspace-validation')
+    await body(/orchard-v2/)
+    await action('Send to Pipeline Studio')
+    await body(/Pipeline input/)
+    await action('Add step')
+    await selectOption('select[aria-label=Operation]', 'base64.encode')
+    await action('Add step')
+    await selectOption('select[aria-label=Operation]', 'digest')
+    await action('Add step')
+    await action('Run pipeline')
+    await body(/Pipeline completed/)
+    const first = await execute(
+      "return document.querySelector('[data-testid=pipeline-result]').textContent",
+    )
+    assert.match(first, /^[a-f0-9]{64}$/)
+    await click('details summary')
+    await body(/orchard-v2/)
+    await capture('v2-pipeline-result')
+    await action('Save recipe')
+    await body(/Recipe saved/)
+    assert.equal(
+      await execute(
+        "return JSON.stringify(localStorage).includes('orchard-v2')",
+      ),
+      false,
+    )
+    assert.equal(
+      await execute(
+        'return JSON.stringify(localStorage).includes(arguments[0])',
+        first,
+      ),
+      false,
+    )
+    await driver(session + '/refresh', {})
+    await body(/Open recipe 1/)
+    assert.equal(
+      await execute(
+        "return document.querySelector('[data-testid=pipeline-input]').value",
+      ),
+      '',
+    )
+    await action('Open recipe 1 · 3 steps')
+    await type('[data-testid=pipeline-input]', 'invalid')
+    await action('Run pipeline')
+    await body(/Step 1.*Invalid JSON/)
+    const input = await located('[data-testid=pipeline-input]')
+    await driver(session + '/element/' + input + '/clear', {})
+    await type('[data-testid=pipeline-input]', '{"fictional":"harbor-v2"}')
+    await action('Run pipeline')
+    await body(/Pipeline completed/)
+    const second = await execute(
+      "return document.querySelector('[data-testid=pipeline-result]').textContent",
+    )
+    assert.notEqual(first, second)
+    await action('Send to Diff Studio')
+    await body(/Comparison type|Compare/)
+    await execute(
+      `
+      const field = [...document.querySelectorAll('textarea')].filter(item => !item.closest('[hidden]')).at(-1)
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field, arguments[0])
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    `,
+      first,
+    )
+    await action('Compare')
+    await body(/Changed/)
+    await capture('v2-diff-result')
+    await navigate('#/pipeline')
+    await body(/Pipeline input/)
+    // Same browser turn starts a real worker and cancels it before its event is delivered.
+    assert.equal(
+      await execute(`
+      const buttons = [...document.querySelectorAll('button')]
+      const run = buttons.find(item => item.textContent === 'Run pipeline')
+      const cancel = buttons.find(item => item.textContent === 'Cancel run')
+      run.click()
+      return new Promise(resolve => queueMicrotask(() => { cancel.click(); resolve(!cancel.disabled) }))
+    `),
+      true,
+    )
+    await body(/Run cancelled/)
+    await navigate('#/privacy')
+    await action('Clear workspace')
+    await body(/Workspace cleared/)
+    await navigate('#/pipeline')
+    await body(/Pipeline input/)
+    assert.equal(
+      await execute(
+        "return document.querySelector('[data-testid=pipeline-input]').value",
+      ),
+      '',
+    )
+    for (const theme of ['light', 'dark']) {
+      await selectOption('[aria-label=Theme]', theme)
+      for (const [width, height] of [
+        [1440, 960],
+        [768, 1024],
+        [390, 844],
+      ]) {
+        await viewport(width, height)
+        for (const [route, title] of [
+          ['', /Productivity Studio/],
+          ['workspace', /Workspace/],
+          ['tools', /All tools/],
+          ['data', /Data input/],
+          ['pipeline', /Pipeline input/],
+          ['diff', /Compare/],
+          ['privacy', /Processing runs/],
+          ['settings', /Choose language/],
+        ]) {
+          await navigate('#/' + route)
+          await body(title)
+          assert.equal(
+            await execute(
+              'return document.documentElement.scrollWidth <= innerWidth',
+            ),
+            true,
+            route + ' ' + width,
+          )
+          await capture(`v2-${route || 'overview'}-${theme}-${width}`)
+        }
+      }
+    }
+    await selectOption('[aria-label=Language]', 'pt')
     await navigate('#/invalid')
     await body(/Página não encontrada/)
     await capture('not-found')

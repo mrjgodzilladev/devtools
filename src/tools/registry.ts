@@ -33,10 +33,7 @@ export const tools = [
     category: 'data',
     icon: '#',
     name: ['UUID Generator', 'Gerador de UUID'],
-    description: [
-      'Generate UUID v4 identifiers.',
-      'Gere identificadores UUID v4.',
-    ],
+    description: ['Generate UUID v4 identifiers.', 'Gere um ou mais UUIDs v4.'],
   },
   {
     id: 'hash',
@@ -54,8 +51,8 @@ export const tools = [
     icon: '.*',
     name: ['Regex Tester', 'Testador de regex'],
     description: [
-      'Find matches and inspect capture groups.',
-      'Encontre correspondências e inspecione grupos.',
+      'Find matches and see what each group captured.',
+      'Encontre correspondências e veja o que cada grupo capturou.',
     ],
   },
   {
@@ -114,8 +111,8 @@ export const tools = [
     icon: 'Aa',
     name: ['Case Converter', 'Conversor de caixa'],
     description: [
-      'Switch between seven text casing styles.',
-      'Alterne entre sete estilos de caixa.',
+      'Change text to camelCase, snake_case, and other styles.',
+      'Mude o texto para camelCase, snake_case e outros estilos.',
     ],
   },
   {
@@ -125,7 +122,84 @@ export const tools = [
     name: ['JWT Inspector', 'Inspetor de JWT'],
     description: [
       'Read the header, payload and timestamps.',
-      'Leia o cabeçalho, o payload e as datas.',
+      'Leia o cabeçalho, o payload e os horários do token.',
+    ],
+  },
+  {
+    id: 'json-tree',
+    category: 'data',
+    icon: '⌘',
+    name: ['JSON Tree Viewer', 'Árvore JSON'],
+    description: [
+      'Browse JSON values and types.',
+      'Explore valores e tipos JSON.',
+    ],
+  },
+  {
+    id: 'json-path',
+    category: 'data',
+    icon: '/',
+    name: ['JSON Path Inspector', 'Inspetor de caminhos JSON'],
+    description: [
+      'Resolve JSON Pointer paths.',
+      'Consulte caminhos com JSON Pointer.',
+    ],
+  },
+  {
+    id: 'json-csv',
+    category: 'data',
+    icon: '↔',
+    name: ['JSON/CSV Converter', 'Conversor JSON/CSV'],
+    description: [
+      'Convert string tables between JSON and CSV.',
+      'Converta tabelas textuais entre JSON e CSV.',
+    ],
+  },
+  {
+    id: 'text-diff',
+    category: 'text',
+    icon: '±',
+    name: ['Text Diff', 'Comparação de texto'],
+    description: ['Compare text by line.', 'Compare textos por linha.'],
+  },
+  {
+    id: 'json-diff',
+    category: 'data',
+    icon: '≠',
+    name: ['JSON Diff', 'Comparação JSON'],
+    description: [
+      'Compare JSON values by structure.',
+      'Compare valores JSON pela estrutura.',
+    ],
+  },
+  {
+    id: 'query-string',
+    category: 'web',
+    icon: '?',
+    name: ['Query String Builder', 'Editor de query string'],
+    description: [
+      'Build and read ordered query pairs.',
+      'Monte e leia pares ordenados de consulta.',
+    ],
+  },
+  {
+    id: 'string-escape',
+    category: 'encoding',
+    icon: '\\',
+    name: ['String Escape', 'Escape de strings'],
+    description: [
+      'Escape or read a JSON string literal.',
+      'Escape ou leia uma string literal JSON.',
+    ],
+  },
+  {
+    id: 'data-size',
+    category: 'data',
+    icon: 'B',
+    name: ['Data Size Analyzer', 'Analisador de tamanho'],
+    description: [
+      'Measure UTF-8 bytes and Unicode lengths.',
+      'Meça bytes UTF-8 e comprimentos Unicode.',
     ],
   },
 ] as const satisfies readonly {

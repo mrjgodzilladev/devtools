@@ -111,12 +111,12 @@ export function Catalog({
           <p role="status">
             {favoritesPage && !hasFavorites
               ? t(
-                  'Star a tool to keep it here.',
-                  'Marque uma ferramenta com a estrela para encontrá-la aqui.',
+                  'Star a tool to find it here.',
+                  'Clique na estrela de uma ferramenta para guardá-la aqui.',
                 )
               : t(
-                  'No tools match these filters.',
-                  'Nenhuma ferramenta corresponde aos filtros.',
+                  'No tools match your search and filters.',
+                  'Nenhuma ferramenta combina com a busca e os filtros.',
                 )}
           </p>
           {favoritesPage && !hasFavorites ? (

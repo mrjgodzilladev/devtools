@@ -1,5 +1,7 @@
 import { build, context } from 'esbuild'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { gzipSync } from 'node:zlib'
+import { posix } from 'node:path'
 import { preview } from './preview.mjs'
 
 const output = new URL('../dist/', import.meta.url)
@@ -10,6 +12,8 @@ const csp =
 const options = {
   entryPoints: {
     app: 'src/main.tsx',
+    'pipeline.worker': 'src/studio/pipeline.worker.ts',
+    'diff.worker': 'src/studio/diff.worker.ts',
     'regex.worker': 'src/tools/regex.worker.ts',
   },
   outdir: 'dist/assets',
@@ -19,6 +23,7 @@ const options = {
   jsx: 'automatic',
   target: ['chrome110', 'firefox115', 'safari16.4'],
   minify: true,
+  metafile: process.argv.includes('--measure'),
   define: { 'process.env.NODE_ENV': '"production"' },
   plugins: [
     {
@@ -59,5 +64,51 @@ if (process.argv.includes('--watch')) {
   await session.watch()
   preview(5173)
 } else {
-  await build(options)
+  const result = await build(options)
+  if (result.metafile) {
+    const { outputs } = result.metafile
+    const initial = new Set(['dist/assets/app.css'])
+    function visit(path) {
+      if (initial.has(path)) return
+      initial.add(path)
+      for (const item of outputs[path].imports)
+        if (item.kind === 'import-statement' && !item.external)
+          visit(
+            outputs[item.path]
+              ? item.path
+              : posix.join(posix.dirname(path), item.path),
+          )
+    }
+    visit('dist/assets/app.js')
+    const sizes = await Promise.all(
+      Object.keys(outputs).map(async (path) => {
+        const content = await readFile(path)
+        return {
+          path,
+          bytes: content.length,
+          gzip: gzipSync(content).length,
+          initial: initial.has(path),
+        }
+      }),
+    )
+    const sum = (entries) =>
+      entries.reduce(
+        (total, entry) => ({
+          bytes: total.bytes + entry.bytes,
+          gzip: total.gzip + entry.gzip,
+        }),
+        { bytes: 0, gzip: 0 },
+      )
+    console.log(
+      JSON.stringify(
+        {
+          initial: sum(sizes.filter((entry) => entry.initial)),
+          total: sum(sizes),
+          sizes,
+        },
+        null,
+        2,
+      ),
+    )
+  }
 }

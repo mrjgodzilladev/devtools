@@ -5,18 +5,15 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { algorithms, hash, password, uuid } from './generators'
+import { algorithms, password, uuid } from './generators'
 import {
   caseModes,
   convertCase,
-  formatJson,
-  encodeBase64,
-  decodeBase64,
   inspectJwt,
   textCounts,
-  urlComponent,
   type Language,
 } from './transforms'
+import { executeOperation } from '../studio/operations'
 import { color, timestamp } from './values'
 import { REGEX_TIMEOUT, validateRegex } from './regex'
 import { errors } from '../messages'
@@ -41,11 +38,20 @@ interface Props {
   language: Language
   copy: (text: string) => void
   feedback: string
+  initial?: string
+  transfer?: (value: string, target: string) => void
 }
 
-export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
+export default function ToolWorkspace({
+  id,
+  language,
+  copy,
+  feedback,
+  initial = '',
+  transfer,
+}: Props) {
   const t = (en: string, pt: string) => (language === 'pt' ? pt : en)
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(initial)
   const [mode, setMode] = useState('0')
   const [unit, setUnit] = useState('0')
   const [zone, setZone] = useState('0')
@@ -148,24 +154,33 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
     try {
       switch (id) {
         case 'json': {
-          const formatted = formatJson(
+          const formatted = executeOperation(
+            mode === '0' ? 'json.format' : 'json.minify',
             input,
-            mode !== '0' ? 0 : indent === 'tab' ? '\t' : indent === '4' ? 4 : 2,
-          )
+            mode === '0' ? indent : '',
+          ) as string
           setResult(
             mode === '2'
-              ? { notice: t('Valid JSON.', 'JSON válido.') }
+              ? { notice: t('Valid JSON.', 'JSON válido.'), text: formatted }
               : { text: formatted },
           )
           break
         }
         case 'base64':
           setResult({
-            text: mode === '0' ? encodeBase64(input) : decodeBase64(input),
+            text: executeOperation(
+              mode === '0' ? 'base64.encode' : 'base64.decode',
+              input,
+            ) as string,
           })
           break
         case 'url':
-          setResult({ text: urlComponent(input, mode === '1') })
+          setResult({
+            text: executeOperation(
+              mode === '0' ? 'url.encode' : 'url.decode',
+              input,
+            ) as string,
+          })
           break
         case 'uuid':
           setResult({
@@ -180,7 +195,11 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
           break
         case 'hash': {
           setBusy(true)
-          const text = await hash(input, algorithms[Number(mode)])
+          const text = await executeOperation(
+            'digest',
+            input,
+            algorithms[Number(mode)],
+          )
           if (revision.current === current) {
             setResult({ text })
             setBusy(false)
@@ -235,7 +254,7 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
           setResult({
             lines: [
               { label: t('Header', 'Cabeçalho'), value: decoded.header },
-              { label: t('Payload', 'Conteúdo'), value: decoded.payload },
+              { label: 'Payload', value: decoded.payload },
               ...decoded.times.map(([key, value]) => ({
                 label: key + ' · UTC',
                 value,
@@ -356,7 +375,7 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
         )}
         {dateInput &&
           select(
-            t('Input time zone', 'Fuso da entrada'),
+            t('Input time zone', 'Fuso horário da entrada'),
             zone,
             [t('Local time', 'Horário local'), 'UTC'],
             setZone,
@@ -366,24 +385,24 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
 
   const notes: Partial<Record<ToolId, string>> = {
     json: t(
-      'Original number spelling and precision are preserved. Other JSON readers may round large numbers.',
-      'A grafia e a precisão dos números são preservadas. Outros leitores JSON podem arredondar números grandes.',
+      'Formatting keeps numbers as written. Other JSON readers may round large numbers.',
+      'A formatação mantém os números como foram escritos. Outros leitores de JSON podem arredondar números grandes.',
     ),
     base64: t(
       'Base64 is an encoding, not encryption.',
-      'Base64 é uma codificação e não fornece criptografia.',
+      'Base64 muda a forma do texto. Qualquer pessoa pode decodificá-lo.',
     ),
     hash: t(
       'Use a dedicated password hashing algorithm for password storage.',
-      'Use um algoritmo dedicado à derivação de senhas para armazená-las.',
+      'Para guardar senhas, use um algoritmo próprio para isso.',
     ),
     url: t(
-      'Encode a single component, such as a query value. A full URL uses delimiters such as /, ? and & that must remain in place.',
-      'Codifique um componente, como o valor de um parâmetro. Uma URL completa usa delimitadores como /, ? e & que devem ser preservados.',
+      'Encode one part of a URL, like a query parameter value. Keep separators like /, ? and & in the full URL.',
+      'Codifique só uma parte da URL, como o valor de um parâmetro. Na URL completa, mantenha separadores como /, ? e &.',
     ),
     timestamp: t(
       'Dates use the selected input zone. For repeated local times during a clock change, the earlier occurrence is used.',
-      'Datas usam o fuso de entrada selecionado. Para horários locais repetidos na mudança do relógio, vale a primeira ocorrência.',
+      'A data segue o fuso escolhido. Se a mudança de horário repetir uma hora local, vale a primeira ocorrência.',
     ),
     color: t(
       'Supports opaque colors. HSL is rounded from 8-bit RGB.',
@@ -395,11 +414,11 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
     ),
     jwt: t(
       'Decoding does not verify the signature, issuer, or claims. Treat all output as untrusted.',
-      'A decodificação não verifica assinatura, emissor ou declarações. Trate a saída como não confiável.',
+      'Confira a assinatura, o emissor e os dados em uma ferramenta de validação. Aqui, você só lê o token.',
     ),
     'text-counter': t(
       'Characters are Unicode code points. Words are whitespace-separated tokens. Line breaks include CRLF, LF, CR, LS and PS.',
-      'Caracteres são pontos de código Unicode. Palavras são separadas por espaços em branco. Quebras de linha incluem CRLF, LF, CR, LS e PS.',
+      'Caracteres são pontos de código Unicode. Palavras são separadas por espaços em branco. O contador reconhece CRLF, LF, CR, LS e PS como quebras de linha.',
     ),
   }
   const counts = live ? textCounts(input) : []
@@ -430,9 +449,7 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
         <form className="pane" onSubmit={run} autoComplete="off">
           <div className="pane-head">
             <h2>
-              {generated
-                ? t('Settings', 'Configuração')
-                : t('Input', 'Entrada')}
+              {generated ? t('Settings', 'Opções') : t('Input', 'Entrada')}
             </h2>
             {!generated && (
               <div className="actions">
@@ -444,15 +461,19 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
                       if (id === 'timestamp') setMode('0')
                       const sample = examples[id]!
                       if (id === 'base64' && mode === '1')
-                        updateInput(encodeBase64(sample))
+                        updateInput(
+                          executeOperation('base64.encode', sample) as string,
+                        )
                       else if (id === 'url' && mode === '1')
-                        updateInput(urlComponent(sample, false))
+                        updateInput(
+                          executeOperation('url.encode', sample) as string,
+                        )
                       else if (id === 'timestamp' && unit === '1')
                         updateInput(sample + '000')
                       else updateInput(sample)
                     }}
                   >
-                    {t('Example', 'Exemplo')}
+                    {t('Load example', 'Carregar exemplo')}
                   </button>
                 )}
                 <button
@@ -665,6 +686,7 @@ export default function ToolWorkspace({ id, language, copy, feedback }: Props) {
           finalResult={finalResult}
           copy={copy}
           feedback={feedback}
+          transfer={transfer}
         />
       </div>
       {notes[id] && <p className="tool-note">{notes[id]}</p>}
