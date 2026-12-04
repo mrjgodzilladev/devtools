@@ -1,25 +1,41 @@
-# Material de publicação da versão 1.0.0
+# DevTools 1.0.0
 
-**Estado: NO-GO.** Confira as verificações pendentes na [auditoria](AUDIT.md). Estas notas são um rascunho para uso após aprovação.
+Rascunho para a primeira publicação. Consulte o [registro de verificações](AUDIT.md) antes de publicar.
 
-**Descrição sugerida**  
-A privacy-first browser workbench with 12 everyday developer tools.
+## Descrição do repositório
 
-**Tópicos sugeridos**  
-`developer-tools`, `devtools`, `typescript`, `react`, `esbuild`, `privacy-first`, `open-source`, `github-pages`.
+**PT-BR**
 
-## Notas da primeira release
+Doze ferramentas para o dia a dia de quem programa. Tudo roda no navegador.
 
-DevTools reúne 12 utilitários numa bancada web. Formate e valide JSON, trabalhe com Base64 e URLs, gere UUIDs, hashes e senhas, teste expressões regulares, converta cores, datas e caixa de texto, conte texto e inspecione JWTs. Há busca, favoritos, atalhos, temas claro, escuro e do sistema, além de interface em português e inglês.
+**EN**
 
-As ferramentas processam as entradas localmente. Senhas e UUIDs usam as APIs criptográficas do navegador. A inspeção de JWT decodifica o conteúdo e não verifica a assinatura. O projeto é distribuído sob a licença MIT.
+12 tools for everyday coding tasks. Everything runs in your browser.
 
-## Capturas para divulgação
+**Tópicos**
 
-- Catálogo em 1280 × 720 no tema claro, para apresentar busca e navegação.
-- Formatador JSON em 1920 × 1080 no tema escuro, com exemplo sintético e resultado.
-- Contador em 390 × 844, para mostrar a bancada empilhada.
+`developer-tools`, `devtools`, `json-formatter`, `regex-tester`, `react`, `typescript`, `privacy-first`.
 
-O roteiro E2E prepara imagens em `docs/screenshots/` e o CI entrega o artefato `browser-screenshots`. A primeira captura depende de execução em um navegador funcional. Use dados sintéticos e selecione as imagens revisadas antes de adicioná-las ao README.
+## Notas da release
 
-A publicação do Pages usa o workflow manual documentado no [guia de publicação](PUBLISHING.md).
+A primeira versão reúne 12 ferramentas para tarefas como formatar JSON, testar uma regex ou gerar um UUID. Abra a busca com Ctrl+K ou ⌘K e marque com a estrela as ferramentas que usa mais.
+
+Os dados são processados no navegador. A interface tem português, inglês e três opções de tema. O inspetor de JWT permite ler o conteúdo do token. A assinatura e os dados precisam ser verificados separadamente.
+
+Código aberto sob a licença MIT.
+
+## Para compartilhar no Discord
+
+O DevTools reúne ferramentas para formatar JSON, testar regex, gerar UUIDs e outras tarefas pequenas. Tudo roda no navegador. Se alguma ferramenta não se comportar como você espera, conte o que aconteceu na aba Issues. [DevTools no GitHub](https://github.com/mrjgodzilladev/devtools)
+
+## Para o portfólio
+
+DevTools é um projeto open-source com 12 utilitários para desenvolvimento. Usa React, TypeScript e esbuild para entregar um site estático. As entradas ficam no navegador e as expressões regulares rodam em um worker dedicado.
+
+## Capturas a selecionar
+
+- Catálogo claro em 1280 × 720, com a busca e as categorias visíveis.
+- Formatador JSON escuro em 1920 × 1080, com dados de exemplo e resultado.
+- Contador em 390 × 844, com entrada e resultado empilhados.
+
+Escolha imagens reais do artefato `browser-screenshots` ou gere-as pelo [teste de navegador](TESTING.md). [Publicação no GitHub Pages](PUBLISHING.md)

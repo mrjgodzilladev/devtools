@@ -47,3 +47,66 @@ test(
     )
   },
 )
+
+test(
+  'production pipeline worker emits bounded results and identifies a failing stage',
+  { timeout: 5_000 },
+  async (context) => {
+    const worker = new Worker(new URL('./worker-bridge.mjs', import.meta.url), {
+      workerData: 'pipeline.worker.js',
+    })
+    context.after(() => worker.terminate())
+    const stages = [
+      { id: 'json.minify', option: '', enabled: true },
+      { id: 'base64.encode', option: '', enabled: true },
+      { id: 'digest', option: 'SHA-256', enabled: true },
+    ]
+    const request = (input, steps = stages) =>
+      new Promise((resolve) => {
+        const replies = []
+        function receive(message) {
+          replies.push(message)
+          if (message.type !== 'stage') {
+            worker.off('message', receive)
+            resolve(replies)
+          }
+        }
+        worker.on('message', receive)
+        worker.postMessage({
+          input,
+          recipe: JSON.stringify({ version: 1, stages: steps }),
+        })
+      })
+    const result = await request('{ "name": "Olá" }')
+    assert.deepEqual(result.slice(0, 2), [
+      { type: 'stage', index: 0, value: '{"name":"Olá"}' },
+      { type: 'stage', index: 1, value: 'eyJuYW1lIjoiT2zDoSJ9' },
+    ])
+    assert.match(result[2].value, /^[a-f0-9]{64}$/)
+    assert.deepEqual(result[3], { type: 'done' })
+    assert.deepEqual(await request('broken'), [
+      { type: 'error', index: 0, code: 'json' },
+    ])
+    assert.deepEqual(await request('雪'.repeat(30_000), [stages[1]]), [
+      { type: 'error', index: 0, code: 'limit' },
+    ])
+  },
+)
+
+test(
+  'production diff worker distinguishes JSON structure from formatting',
+  { timeout: 5_000 },
+  async (context) => {
+    const worker = new Worker(new URL('./worker-bridge.mjs', import.meta.url), {
+      workerData: 'diff.worker.js',
+    })
+    context.after(() => worker.terminate())
+    const response = once(worker, 'message')
+    worker.postMessage({
+      left: '{"a":1,"b":2}',
+      right: '{ "b": 2, "a": 1 }',
+      json: true,
+    })
+    assert.deepEqual((await response)[0], { changes: [] })
+  },
+)

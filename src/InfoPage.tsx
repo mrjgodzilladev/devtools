@@ -6,7 +6,6 @@ export const github = 'https://github.com/mrjgodzilladev/devtools'
 function getContent(
   route: string,
   t: (english: string, portuguese: string) => string,
-  clearHistory: () => void,
 ) {
   if (route === '/about')
     return {
@@ -15,45 +14,19 @@ function getContent(
         <>
           <p>
             {t(
-              'DevTools brings everyday developer tools into one browser workspace.',
-              'O DevTools reúne ferramentas de desenvolvimento em uma bancada no navegador.',
+              'DevTools combines local tools, reusable recipes, and a workspace for handling developer data.',
+              'O DevTools combina ferramentas locais, receitas reutilizáveis e um workspace para manipular dados.',
             )}
           </p>
           <p>
             {t(
-              'Created by MRJGodzilla and released under the MIT license.',
-              'Criado por MRJGodzilla e distribuído sob a licença MIT.',
+              'An open-source project by MRJGodzilla, under the MIT license.',
+              'Um projeto de código aberto de MRJGodzilla, com licença MIT.',
             )}
           </p>
           <a href={github}>
             {t('View the project on GitHub', 'Ver o projeto no GitHub')} ↗
           </a>
-        </>
-      ),
-    }
-  if (route === '/privacy')
-    return {
-      title: t('Privacy', 'Privacidade'),
-      body: (
-        <>
-          <p>
-            {t(
-              'Inputs and results stay in browser memory. Refreshing or leaving a tool clears them.',
-              'Entradas e resultados ficam na memória do navegador. Recarregar a página ou sair da ferramenta limpa esses dados.',
-            )}
-          </p>
-          <p>
-            {t(
-              'The browser saves your theme, language and the IDs of favorite and recent tools. Copying or exporting puts the result outside DevTools.',
-              'O navegador guarda tema, idioma e os IDs das ferramentas favoritas e recentes. Ao copiar ou exportar, você leva o resultado para fora do DevTools.',
-            )}
-          </p>
-          <button onClick={clearHistory}>
-            {t(
-              'Clear favorites and recent tools',
-              'Limpar favoritas e recentes',
-            )}
-          </button>
         </>
       ),
     }
@@ -69,16 +42,13 @@ function getContent(
           <dt>
             <kbd>↑</kbd> <kbd>↓</kbd>
           </dt>
-          <dd>
-            {t(
-              'Move between palette results',
-              'Navegar pelos resultados da paleta',
-            )}
-          </dd>
+          <dd>{t('Move between results', 'Percorrer os resultados')}</dd>
           <dt>
             <kbd>Enter</kbd>
           </dt>
-          <dd>{t('Open a palette result', 'Abrir um resultado da paleta')}</dd>
+          <dd>
+            {t('Open the selected tool', 'Abrir a ferramenta selecionada')}
+          </dd>
           <dt>
             <kbd>Esc</kbd>
           </dt>
@@ -90,7 +60,7 @@ function getContent(
     }
   return {
     title: t('Page not found', 'Página não encontrada'),
-    body: <a href="#/tools">{t('Browse tools', 'Explorar ferramentas')} →</a>,
+    body: <a href="#/tools">{t('Browse tools', 'Ver ferramentas')} →</a>,
   }
 }
 
@@ -98,19 +68,11 @@ interface InfoProps {
   route: string
   language: Language
   heading: Ref<HTMLHeadingElement>
-  clearHistory: () => void
 }
 
-export function InfoPage({
-  route,
-  language,
-  heading,
-  clearHistory,
-}: InfoProps) {
-  const { title, body } = getContent(
-    route,
-    (en, pt) => (language === 'pt' ? pt : en),
-    clearHistory,
+export function InfoPage({ route, language, heading }: InfoProps) {
+  const { title, body } = getContent(route, (en, pt) =>
+    language === 'pt' ? pt : en,
   )
   return (
     <article className="info">

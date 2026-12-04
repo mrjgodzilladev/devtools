@@ -14,8 +14,4 @@ O build inclui CSP por meta. Ela bloqueia scripts inline, conexões da página e
 
 A troca de rota desmonta a ferramenta e cancela o worker. Senhas e JWTs ficam em memória até sair da ferramenta ou recarregar. Extensões, sincronização da área de transferência, histórico de downloads e gerenciadores do sistema ficam fora do controle da aplicação. Um JWT decodificado tem conteúdo não autenticado. Hashes simples não são um esquema de armazenagem de senhas.
 
-A versão de Vite 7.1.12 disponível localmente foi removida após consulta aos avisos públicos. A alternativa usa esbuild apenas para compilar. `npm audit` falhou com `EAI_AGAIN`; o estado das dependências restantes precisa ser verificado antes da release. [Avisos do Vite](https://github.com/vitejs/vite/security) · [Releases do esbuild](https://github.com/evanw/esbuild/releases)
-
-Na revisão Developer Workshop, a comparação de código confirmou que as transformações, a gravação de preferências, o worker e a política CSP do build permaneceram sem alterações. Mudanças de catálogo e aparência não introduziram serviços ou pacotes. A integração do worker e do HTML passou novamente. A tentativa de auditar o lockfile retornou `EAI_AGAIN`.
-
-A auditoria de release confirmou a instalação via lockfile e examinou a origem e os hashes declarados das 35 entradas do lockfile. `npm audit --audit-level=high` voltou a falhar por DNS. A revisão de arquivos não encontrou os padrões de segredos pesquisados. A inspeção da rede no navegador permanece pendente.
+Para auditorias de dependências e verificações realizadas em cada etapa, consulte o [registro de verificações](AUDIT.md). A escolha do bundler está no [registro de ferramentas](TOOLING.md).

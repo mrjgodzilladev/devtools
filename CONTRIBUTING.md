@@ -1,7 +1,13 @@
 # Contributing to DevTools
 
-Use Node.js 24 LTS or 26. Install with `npm ci`, develop with `npm run dev` and run `npm run check` before opening a pull request. Format changed files with `npx prettier --write <files>`. Run the ChromeDriver journey for changes that affect navigation, accessibility, preferences or tools.
+Found a bug? Tell us which tool you used, what you expected, and what happened. A small example goes a long way. Use sample data in issues, tests, screenshots, and logs.
 
-Keep transformation logic independent of the UI. Use synthetic values in issues, tests, screenshots and logs. Supply English and Brazilian Portuguese strings for new interface copy. Record observable behavior changes in the changelog.
+## Make a change
 
-See the [tool contribution guide](docs/ARCHITECTURE.md#adicionar-uma-ferramenta) and [test guide](docs/TESTING.md). Send security reports through the channel described in [SECURITY.md](SECURITY.md).
+1. Install Node.js 24 LTS or 26, then run `npm ci` and `npm run dev`.
+2. Run `npm run check` before opening a pull request. Format changed files with `npx prettier --write <files>`.
+3. For changes that affect the interface or a tool, run the browser test and say what you verified in the pull request. [Test guide](docs/TESTING.md)
+
+Keep transformations separate from the interface. Add both English and Brazilian Portuguese strings when changing UI copy. Note changes users will notice in the changelog. [Adding a tool](docs/ARCHITECTURE.md#adicionar-uma-ferramenta)
+
+For security reports, use the private channel described in the [security policy](SECURITY.md).

@@ -1,3 +1,8 @@
+import {
+  parseRecipe,
+  serializeRecipe,
+  type Stage,
+} from './studio/operations.ts'
 import { findTool, type ToolId } from './tools/registry.ts'
 import type { Language } from './tools/transforms.ts'
 
@@ -59,5 +64,62 @@ export function savePreferences({
     )
   } catch {
     /* The app remains usable with storage disabled. */
+  }
+}
+
+// Separate schema so the original preference record remains backward compatible.
+export const studioKey = 'devtools.studio.v1'
+export const defaultPreferences = () => ({ ...defaults })
+
+export interface StudioPreferences {
+  recipes: { id: number; stages: Stage[] }[]
+  workspace: ToolId[]
+}
+
+export function loadStudioPreferences(): StudioPreferences {
+  const defaults = { recipes: [], workspace: [] }
+  try {
+    const raw = localStorage.getItem(studioKey) ?? ''
+    if (!raw || raw.length > 100_000) return defaults
+    const value = JSON.parse(raw)
+    const recipes: StudioPreferences['recipes'] = []
+    if (Array.isArray(value.recipes)) {
+      for (const recipe of value.recipes.slice(0, 12)) {
+        if (
+          !recipe ||
+          !Number.isSafeInteger(recipe.id) ||
+          recipe.id < 1 ||
+          recipes.some((item) => item.id === recipe.id)
+        )
+          continue
+        try {
+          recipes.push({
+            id: recipe.id,
+            stages: parseRecipe(serializeRecipe(recipe.stages)),
+          })
+        } catch {
+          /* Ignore invalid individual recipes. */
+        }
+      }
+    }
+    return { recipes, workspace: ids(value.workspace).slice(0, 12) }
+  } catch {
+    return defaults
+  }
+}
+
+export function saveStudioPreferences(value: StudioPreferences) {
+  try {
+    const recipes = value.recipes.slice(0, 12).map(({ id, stages }) => ({
+      id,
+      stages: parseRecipe(serializeRecipe(stages)),
+    }))
+    localStorage.setItem(
+      studioKey,
+      JSON.stringify({ recipes, workspace: ids(value.workspace).slice(0, 12) }),
+    )
+    return true
+  } catch {
+    return false
   }
 }
