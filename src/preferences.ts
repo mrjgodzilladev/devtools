@@ -71,13 +71,40 @@ export function savePreferences({
 export const studioKey = 'devtools.studio.v1'
 export const defaultPreferences = () => ({ ...defaults })
 
+export const layoutLimit = 6
+export const layoutNameLimit = 40
+
+export function layoutName(raw: string) {
+  const name = raw.trim()
+  return name && name.length <= layoutNameLimit && !/[\p{Cc}\p{Cf}]/u.test(name)
+    ? name
+    : undefined
+}
+
+interface WorkspaceLayout {
+  name: string
+  tools: ToolId[]
+}
+
+function layouts(value: unknown): WorkspaceLayout[] {
+  if (!Array.isArray(value)) return []
+  const result: WorkspaceLayout[] = []
+  for (const item of value.slice(0, layoutLimit)) {
+    const name = typeof item?.name === 'string' && layoutName(item.name)
+    const tools = ids(item?.tools).slice(0, 12)
+    if (name && tools.length && !result.some((layout) => layout.name === name))
+      result.push({ name, tools })
+  }
+  return result
+}
+
 export interface StudioPreferences {
   recipes: { id: number; stages: Stage[] }[]
-  workspace: ToolId[]
+  layouts: WorkspaceLayout[]
 }
 
 export function loadStudioPreferences(): StudioPreferences {
-  const defaults = { recipes: [], workspace: [] }
+  const defaults = { recipes: [], layouts: [] }
   try {
     const raw = localStorage.getItem(studioKey) ?? ''
     if (!raw || raw.length > 100_000) return defaults
@@ -102,7 +129,15 @@ export function loadStudioPreferences(): StudioPreferences {
         }
       }
     }
-    return { recipes, workspace: ids(value.workspace).slice(0, 12) }
+    const legacy = ids(value.workspace).slice(0, 12)
+    return {
+      recipes,
+      layouts: Array.isArray(value.layouts)
+        ? layouts(value.layouts)
+        : legacy.length
+          ? [{ name: 'Workspace', tools: legacy }]
+          : [],
+    }
   } catch {
     return defaults
   }
@@ -116,7 +151,7 @@ export function saveStudioPreferences(value: StudioPreferences) {
     }))
     localStorage.setItem(
       studioKey,
-      JSON.stringify({ recipes, workspace: ids(value.workspace).slice(0, 12) }),
+      JSON.stringify({ recipes, layouts: layouts(value.layouts) }),
     )
     return true
   } catch {

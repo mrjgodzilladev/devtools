@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { preview } from '../scripts/preview.mjs'
 
@@ -27,11 +29,14 @@ async function driver(
   data,
   method = data === undefined ? 'GET' : 'POST',
 ) {
+  const endpoint = path.replace(/(\/session\/)[^/]+/, '$1:id')
   const response = await fetch(base + path, {
     method,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(data),
     signal: AbortSignal.timeout(10_000),
+  }).catch((cause) => {
+    throw new Error(`WebDriver ${method} ${endpoint} failed`, { cause })
   })
   const { value } = await response.json()
   if (!response.ok)
@@ -43,6 +48,8 @@ test(
   'production journey, privacy and responsive layout',
   { timeout: 120_000 },
   async (context) => {
+    const downloads = await mkdtemp(join(tmpdir(), 'devtools-e2e-'))
+    context.after(() => rm(downloads, { recursive: true, force: true }))
     const server = preview()
     context.after(() => server.close())
     await once(server, 'listening')
@@ -59,6 +66,10 @@ test(
         alwaysMatch: {
           browserName: 'chrome',
           'goog:chromeOptions': {
+            prefs: {
+              'download.default_directory': downloads,
+              'download.prompt_for_download': false,
+            },
             binary: process.env.CHROME_BINARY ?? '/usr/bin/chromium',
             args: [
               '--headless',
@@ -99,11 +110,23 @@ test(
       )
     const screenshots = 'docs/screenshots'
     await mkdir(screenshots, { recursive: true })
-    const capture = async (file) =>
-      writeFile(
+    const capture = async (file) => {
+      await driver(session + '/execute/async', {
+        script: `
+          const done = arguments[arguments.length - 1]
+          requestAnimationFrame(() => {
+            const running = document.getAnimations().filter(animation =>
+              animation.playState === 'running' && animation.effect?.getTiming().iterations !== Infinity)
+            Promise.allSettled(running.map(animation => animation.finished)).then(() => done())
+          })
+        `,
+        args: [],
+      })
+      return writeFile(
         `${screenshots}/${file}.png`,
         Buffer.from(await driver(session + '/screenshot'), 'base64'),
       )
+    }
 
     await navigate('')
     await body(/Productivity Studio/)
@@ -357,13 +380,22 @@ test(
     await until(() => located('.workbench[data-tool=json] textarea'))
     await type(
       '.workbench[data-tool=json] textarea',
-      '{"fictional":"orchard-v2","count":3}',
+      '{"fictional":"orchard-sample","count":3}',
     )
     await selectOption('.workbench[data-tool=json] select', '2')
     await click('.workbench[data-tool=json] button[type=submit]')
     await body(/Valid JSON/)
-    await capture('v2-workspace-validation')
-    await body(/orchard-v2/)
+    await capture('v3-workspace-validation')
+    await body(/orchard-sample/)
+    await type('input[maxlength="40"]', 'Sample layout')
+    await action('Save tool layout')
+    await body(/Workspace layout saved/)
+    assert.equal(
+      await execute(
+        "return JSON.parse(localStorage.getItem('devtools.studio.v1')).layouts[0].name",
+      ),
+      'Sample layout',
+    )
     await action('Send to Pipeline Studio')
     await body(/Pipeline input/)
     await action('Add step')
@@ -378,13 +410,13 @@ test(
     )
     assert.match(first, /^[a-f0-9]{64}$/)
     await click('details summary')
-    await body(/orchard-v2/)
-    await capture('v2-pipeline-result')
+    await body(/orchard-sample/)
+    await capture('v3-pipeline-result')
     await action('Save recipe')
     await body(/Recipe saved/)
     assert.equal(
       await execute(
-        "return JSON.stringify(localStorage).includes('orchard-v2')",
+        "return JSON.stringify(localStorage).includes('orchard-sample')",
       ),
       false,
     )
@@ -403,13 +435,28 @@ test(
       ),
       '',
     )
+    await execute(`
+      const NativeWorker = window.Worker
+      const active = new Set()
+      window.testWorkers = active
+      window.Worker = class extends NativeWorker {
+        constructor(...args) {
+          super(...args)
+          active.add(this)
+        }
+        terminate() {
+          active.delete(this)
+          return super.terminate()
+        }
+      }
+    `)
     await action('Open recipe 1 · 3 steps')
     await type('[data-testid=pipeline-input]', 'invalid')
     await action('Run pipeline')
     await body(/Step 1.*Invalid JSON/)
     const input = await located('[data-testid=pipeline-input]')
     await driver(session + '/element/' + input + '/clear', {})
-    await type('[data-testid=pipeline-input]', '{"fictional":"harbor-v2"}')
+    await type('[data-testid=pipeline-input]', '{"fictional":"harbor-sample"}')
     await action('Run pipeline')
     await body(/Pipeline completed/)
     const second = await execute(
@@ -428,7 +475,7 @@ test(
     )
     await action('Compare')
     await body(/Changed/)
-    await capture('v2-diff-result')
+    await capture('v3-diff-result')
     await navigate('#/pipeline')
     await body(/Pipeline input/)
     // Same browser turn starts a real worker and cancels it before its event is delivered.
@@ -443,6 +490,70 @@ test(
       true,
     )
     await body(/Run cancelled/)
+    await action('Run pipeline')
+    await body(/Pipeline completed/)
+    assert.equal(
+      await execute(
+        "return document.querySelector('[data-testid=pipeline-result]').textContent",
+      ),
+      second,
+    )
+    assert.equal(await execute('return window.testWorkers.size'), 0)
+    const browserMetrics = await driver(session + '/execute/async', {
+      script: `
+        const done = arguments[arguments.length - 1]
+        const result = document.querySelector('[data-testid=pipeline-result]').textContent
+        const run = [...document.querySelectorAll('button')].find(button => button.textContent === 'Run pipeline')
+        const status = run.closest('.studio-stack').querySelector('[role=status]')
+        const times = []
+        const start = () => {
+          const at = performance.now()
+          const watch = new MutationObserver(() => {
+            if (status.textContent.trim() !== 'Pipeline completed.') return
+            watch.disconnect()
+            const value = document.querySelector('[data-testid=pipeline-result]')?.textContent
+            if (value !== result || window.testWorkers.size) return done({ error: 'Unexpected result or worker count' })
+            times.push(performance.now() - at)
+            if (times.length < 30) setTimeout(start, 0)
+            else {
+              times.sort((a, b) => a - b)
+              done({ p50Ms: times[14], p95Ms: times[28],
+                workersRemaining: window.testWorkers.size,
+                heapBytes: performance.memory?.usedJSHeapSize ?? null,
+                navigationDomInteractiveMs: performance.getEntriesByType('navigation')[0]?.domInteractive })
+            }
+          })
+          watch.observe(status, { childList: true, subtree: true, characterData: true })
+          run.click()
+        }
+        start()
+      `,
+      args: [],
+    })
+    assert.equal(
+      browserMetrics.workersRemaining,
+      0,
+      JSON.stringify(browserMetrics),
+    )
+    console.log(JSON.stringify({ browserMetrics }))
+    await action('Download JSON')
+    const recipeFile = join(downloads, 'devtools-recipe.json')
+    const recipe = await until(async () =>
+      JSON.parse(await readFile(recipeFile, 'utf8')),
+    )
+    assert.equal(recipe.version, 1)
+    assert.deepEqual(
+      recipe.stages.map(({ id }) => id),
+      ['json.minify', 'base64.encode', 'digest'],
+    )
+    await type('input[type=file]', recipeFile)
+    await body(/Recipe loaded for review/)
+    assert.equal(
+      await execute(
+        "return !!document.querySelector('[data-testid=pipeline-result]')",
+      ),
+      false,
+    )
     await navigate('#/privacy')
     await action('Clear workspace')
     await body(/Workspace cleared/)
@@ -481,9 +592,38 @@ test(
             true,
             route + ' ' + width,
           )
-          await capture(`v2-${route || 'overview'}-${theme}-${width}`)
+          await capture(`v3-${route || 'overview'}-${theme}-${width}`)
         }
       }
+    }
+    if (process.env.AXE_SOURCE) {
+      const source = await readFile(process.env.AXE_SOURCE, 'utf8')
+      const report = []
+      for (const route of ['workspace', 'pipeline', 'diff', 'privacy']) {
+        await navigate('#/' + route)
+        await until(async () =>
+          assert.equal(
+            await execute('return !!document.querySelector("main h1")'),
+            true,
+          ),
+        )
+        const result = await driver(session + '/execute/async', {
+          script: `${source}
+const done = arguments[arguments.length - 1];
+            axe.run({ runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } })
+              .then(result => done({ violations: result.violations.map(({ id, impact, nodes }) =>
+                ({ id, impact, targets: nodes.map(node => node.target) })),
+                incomplete: result.incomplete.map(rule => rule.id) }))
+              .catch(error => done({ error: String(error) }));`,
+          args: [],
+        })
+        report.push({ route, ...result })
+      }
+      console.log(JSON.stringify({ axe: report }))
+      assert.ok(
+        report.every((item) => item.violations?.length === 0),
+        JSON.stringify(report),
+      )
     }
     await selectOption('[aria-label=Language]', 'pt')
     await navigate('#/invalid')

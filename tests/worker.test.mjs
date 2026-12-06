@@ -84,6 +84,16 @@ test(
     ])
     assert.match(result[2].value, /^[a-f0-9]{64}$/)
     assert.deepEqual(result[3], { type: 'done' })
+    const bounded = await request(
+      'a'.repeat(90_000),
+      Array.from({ length: 12 }, () => ({
+        id: 'url.encode',
+        option: '',
+        enabled: true,
+      })),
+    )
+    assert.equal(bounded.length, 5)
+    assert.deepEqual(bounded.at(-1), { type: 'error', index: 4, code: 'limit' })
     assert.deepEqual(await request('broken'), [
       { type: 'error', index: 0, code: 'json' },
     ])

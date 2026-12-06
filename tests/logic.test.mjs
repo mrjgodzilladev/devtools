@@ -302,15 +302,16 @@ test('V2 operation contracts validate options, compatibility and recipe payloads
     -1,
   )
   assert.deepEqual(parseRecipe(serializeRecipe(stages)), stages)
-  assert.deepEqual(
-    parseRecipe(
-      JSON.stringify({
-        version: 1,
-        input: 'private',
-        stages: [{ ...stages[0], value: 'private' }],
-      }),
-    ),
-    [stages[0]],
+  assert.throws(
+    () =>
+      parseRecipe(
+        JSON.stringify({
+          version: 1,
+          input: 'private',
+          stages: [{ ...stages[0], value: 'private' }],
+        }),
+      ),
+    /recipe/,
   )
   assert.throws(
     () => parseRecipe(serializeRecipe([{ ...stages[0], id: 'unregistered' }])),
@@ -420,10 +421,16 @@ test('studio preferences save only registered recipe options and tool IDs', asyn
   }
   try {
     const stages = [{ id: 'json.minify', enabled: true, option: '' }]
-    assert.deepEqual(loadStudioPreferences(), { recipes: [], workspace: [] })
+    assert.deepEqual(loadStudioPreferences(), { recipes: [], layouts: [] })
     assert.equal(
       saveStudioPreferences({
-        workspace: ['json', 'unknown', 'json', 'json-csv'],
+        layouts: [
+          {
+            name: ' Layout ',
+            tools: ['json', 'unknown', 'json', 'json-csv'],
+            secret: 'ignore',
+          },
+        ],
         recipes: [
           {
             id: 1,
@@ -436,12 +443,12 @@ test('studio preferences save only registered recipe options and tool IDs', asyn
     )
     assert.doesNotMatch(stored, /secret/)
     assert.deepEqual(loadStudioPreferences(), {
-      workspace: ['json', 'json-csv'],
+      layouts: [{ name: 'Layout', tools: ['json', 'json-csv'] }],
       recipes: [{ id: 1, stages }],
     })
     assert.equal(
       saveStudioPreferences({
-        workspace: [],
+        layouts: [],
         recipes: [{ id: 1, stages: [{ ...stages[0], option: 'secret' }] }],
       }),
       false,
@@ -449,10 +456,59 @@ test('studio preferences save only registered recipe options and tool IDs', asyn
     stored =
       '{"recipes":[{"id":1,"stages":[{"id":"unknown"}]}],"workspace":["hash"]}'
     assert.deepEqual(loadStudioPreferences(), {
-      workspace: ['hash'],
+      layouts: [{ name: 'Workspace', tools: ['hash'] }],
       recipes: [],
     })
   } finally {
     globalThis.localStorage = previous
   }
+})
+
+test('recipe files reject unexpected and duplicate fields even in disabled steps', async () => {
+  const { parseRecipe } = await import('../src/studio/operations.ts')
+  for (const raw of [
+    '{"version":1,"version":1,"stages":[]}',
+    '{"version":1,"stages":[],"__proto__":{}}',
+    '{"version":1,"stages":[{"id":"url.encode","enabled":false,"option":"","url":"https://example.invalid"}]}',
+  ])
+    assert.throws(() => parseRecipe(raw))
+})
+
+test('UTF-8 transforms reject unpaired surrogates and keep valid surrogate pairs', async () => {
+  const { encodeBase64, decodeBase64 } =
+    await import('../src/tools/transforms.ts')
+  const { hash } = await import('../src/tools/generators.ts')
+  const { queryString, jsonToCsv } = await import('../src/studio/data.ts')
+  for (const input of ['\uD800', 'A\uDC00']) {
+    assert.throws(() => encodeBase64(input), /unicode/)
+    await assert.rejects(hash(input, 'SHA-256'), /unicode/)
+    assert.throws(
+      () => queryString(JSON.stringify([['key', input]]), false),
+      /unicode/,
+    )
+  }
+  for (const symbol of ['😀', '雪', '\uFEFF', '\u0000']) {
+    assert.equal(decodeBase64(encodeBase64(symbol)), symbol)
+  }
+  assert.deepEqual(JSON.parse(queryString('??name=a+b&name=%2B', true)), [
+    ['?name', 'a b'],
+    ['name', '+'],
+  ])
+  for (const prefix of ['  \t', '\u0000=', '\u200b+', '＝', ' \r']) {
+    assert.throws(
+      () => jsonToCsv(JSON.stringify([{ cell: prefix + '123' }])),
+      /formula/,
+    )
+  }
+})
+
+test('diff keeps edits separated by an unchanged anchor and bounds dense comparisons', async () => {
+  const { diffText } = await import('../src/studio/diff.ts')
+  assert.deepEqual(diffText('removed\nanchor', 'anchor\nadded'), [
+    { kind: 'removed', path: '1', before: 'removed' },
+    { kind: 'added', path: '2', after: 'added' },
+  ])
+  const sample = (char) => Array(1000).fill(char.repeat(98)).join('\n')
+  const changes = diffText(sample('a'), sample('b'))
+  assert.equal(changes.length, 1999)
 })

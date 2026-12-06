@@ -5,6 +5,7 @@ import {
   formatJson,
   urlComponent,
 } from '../tools/transforms.ts'
+import { readJson } from './data.ts'
 import type { Category, Pair } from '../tools/registry.ts'
 
 export type DataType = 'text' | 'json' | 'base64' | 'hex'
@@ -19,16 +20,19 @@ export interface Operation {
   output: DataType
   options: readonly string[]
   pipeline: boolean
+  errors: readonly string[]
   limit: number
   execute: (text: string, option: string) => string | Promise<string>
 }
 
 export const pipelineLimit = 100_000
 export const stageLimit = 12
+export const pipelineResultsLimit = 400_000
 const allText: DataType[] = ['text', 'json', 'base64', 'hex']
 export const operations: readonly Operation[] = [
   {
     id: 'json.minify',
+    errors: ['json', 'depth', 'limit'],
     version: 1,
     name: ['Minify JSON', 'Minificar JSON'],
     description: [
@@ -46,6 +50,7 @@ export const operations: readonly Operation[] = [
   },
   {
     id: 'json.format',
+    errors: ['json', 'depth', 'limit'],
     version: 1,
     name: ['Format JSON', 'Formatar JSON'],
     description: [
@@ -64,6 +69,7 @@ export const operations: readonly Operation[] = [
   },
   {
     id: 'base64.encode',
+    errors: ['unicode', 'limit'],
     version: 1,
     name: ['Encode Base64', 'Codificar Base64'],
     description: [
@@ -81,6 +87,7 @@ export const operations: readonly Operation[] = [
   },
   {
     id: 'base64.decode',
+    errors: ['base64', 'utf8', 'limit'],
     version: 1,
     name: ['Decode Base64', 'Decodificar Base64'],
     description: [
@@ -98,6 +105,7 @@ export const operations: readonly Operation[] = [
   },
   {
     id: 'digest',
+    errors: ['unicode', 'limit', 'operation'],
     version: 1,
     name: ['Compute digest', 'Calcular hash'],
     description: [
@@ -119,6 +127,7 @@ export const operations: readonly Operation[] = [
   },
   {
     id: 'url.encode',
+    errors: ['url', 'limit'],
     version: 1,
     name: ['Encode URL component', 'Codificar componente de URL'],
     description: [
@@ -136,6 +145,7 @@ export const operations: readonly Operation[] = [
   },
   {
     id: 'url.decode',
+    errors: ['url', 'limit'],
     version: 1,
     name: ['Decode URL component', 'Decodificar componente de URL'],
     description: [
@@ -178,21 +188,31 @@ export interface Stage {
 export const recipeLimit = 8_192
 export function parseRecipe(raw: string): Stage[] {
   if (raw.length > recipeLimit) throw new Error('limit')
-  const value = JSON.parse(raw)
+  const value = readJson(raw)
   if (
     !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== 2 ||
     value.version !== 1 ||
     !Array.isArray(value.stages) ||
     value.stages.length > stageLimit
   )
     throw new Error('recipe')
-  return value.stages.map((stage: Stage) => {
-    const operation =
-      stage && typeof stage.id === 'string' && findOperation(stage.id)
+  return value.stages.map((stage) => {
     if (
-      !operation ||
-      !operation.pipeline ||
+      !stage ||
+      typeof stage !== 'object' ||
+      Array.isArray(stage) ||
+      Object.keys(stage).length !== 3 ||
+      typeof stage.id !== 'string' ||
       typeof stage.enabled !== 'boolean' ||
+      typeof stage.option !== 'string'
+    )
+      throw new Error('recipe')
+    const operation = findOperation(stage.id)
+    if (
+      !operation?.pipeline ||
       (operation.options.length
         ? !operation.options.includes(stage.option)
         : stage.option !== '')
@@ -203,7 +223,18 @@ export function parseRecipe(raw: string): Stage[] {
 }
 
 export const serializeRecipe = (stages: Stage[]) =>
-  JSON.stringify({ version: 1, stages }, null, 2)
+  JSON.stringify(
+    {
+      version: 1,
+      stages: stages.map(({ id, option, enabled }) => ({
+        id,
+        option,
+        enabled,
+      })),
+    },
+    null,
+    2,
+  )
 
 export function incompatibleStage(stages: Stage[]) {
   let type: DataType = 'text'

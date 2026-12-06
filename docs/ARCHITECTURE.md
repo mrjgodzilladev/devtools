@@ -15,3 +15,5 @@ React e React DOM são as dependências diretas de produção. TypeScript verifi
 5. Rode `npm run check` e abra `/devtools/#/tools/<id>` diretamente.
 
 Quando os controles de uma ferramenta crescerem, mova-os para um componente próprio.
+
+Na V3, layouts nomeados migram o layout único legado. O pipeline usa 400.000 unidades UTF-16 acumuladas nos resultados intermediários. Consulte os [contratos atuais](TOOL-CONTRACTS.md).

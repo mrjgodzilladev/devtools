@@ -1,12 +1,10 @@
-# DevTools 2
+# DevTools 3 · Toolset Consolidation
 
 [Read in English](README.md)
 
-DevTools 2 é um studio local para desenvolvedores com 20 ferramentas, abas de trabalho, pipelines reutilizáveis e comparação de texto e JSON.
+DevTools 3 é um studio local para desenvolvedores com 20 ferramentas, abas de trabalho, pipelines reutilizáveis e comparação de texto e JSON.
 
-![DevTools 2 · Developer Productivity Studio](docs/images/devtools-v2-overview.png)
-
-[Documentação, contratos e verificação da V2](docs/DEVTOOLS-V2.pt-BR.md)
+[Documentação e contratos da V3](docs/DEVTOOLS-V3.md)
 
 | Para…                                   | Use                                                      |
 | --------------------------------------- | -------------------------------------------------------- |
@@ -25,7 +23,7 @@ Escolha uma ferramenta no catálogo ou abra a busca com **Ctrl+K** (**⌘K** no 
 Você precisa do Node.js 24 LTS ou 26 e do npm. Na pasta do projeto:
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run dev
 ```
 

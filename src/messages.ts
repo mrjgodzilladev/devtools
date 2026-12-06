@@ -17,6 +17,10 @@ export const errors: Record<string, Pair> = {
     'Invalid Base64 alphabet, length or padding.',
     'Base64 inválido. Confira os caracteres, o tamanho e os sinais de = no fim.',
   ],
+  unicode: [
+    'Text contains an unpaired UTF-16 surrogate.',
+    'O texto contém um substituto UTF-16 sem par.',
+  ],
   utf8: [
     'The decoded bytes do not form valid UTF-8 text.',
     'Os bytes decodificados não formam texto UTF-8 válido.',

@@ -39,9 +39,14 @@ export function formatJson(input: string, width: 0 | 2 | 4 | '\t'): string {
   return output
 }
 
+export function requireUnicode(input: string) {
+  if (/[\uD800-\uDFFF]/u.test(input)) throw new Error('unicode')
+}
+
 const encoder = new TextEncoder()
 export function encodeBase64(input: string) {
   checkSize(input)
+  requireUnicode(input)
   const bytes = encoder.encode(input)
   let binary = ''
   for (const byte of bytes) binary += String.fromCharCode(byte)
@@ -77,6 +82,7 @@ export function decodeBase64(input: string) {
 export function urlComponent(input: string, decode: boolean) {
   checkSize(input)
   try {
+    requireUnicode(input)
     return decode ? decodeURIComponent(input) : encodeURIComponent(input)
   } catch {
     throw new Error('url')

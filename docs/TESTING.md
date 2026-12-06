@@ -21,3 +21,19 @@ O roteiro abre a prévia em `/devtools/`, percorre as ferramentas e verifica bus
 O teste verifica larguras de 320 a 1920 px e salva capturas em `docs/screenshots/`. No CI, procure o artefato `browser-screenshots`. Use apenas dados de exemplo em imagens públicas.
 
 Para resultados, números de cobertura e falhas observadas em cada etapa, consulte o [registro de verificações](AUDIT.md).
+
+## CachyOS e Fish
+
+Execute o E2E com Chromium e ChromeDriver do mesmo major. O comando preserva o sandbox do navegador.
+
+```fish
+npm ci --ignore-scripts
+npm run check
+npm run test:coverage
+env CHROME_BINARY=/usr/bin/chromium CHROMEDRIVER=/usr/bin/chromedriver npm run test:e2e
+npm audit --audit-level=high
+node scripts/build.mjs --measure
+node scripts/benchmark.mjs
+```
+
+O E2E aceita `AXE_SOURCE=/caminho/axe.min.js` para auditoria automatizada opcional. O script do axe é injetado pelo WebDriver apenas durante os testes. A jornada também mede 30 execuções do pipeline e verifica o encerramento dos workers.

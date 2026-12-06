@@ -18,6 +18,9 @@ import {
 import {
   defaultPreferences,
   loadPreferences,
+  layoutLimit,
+  layoutName,
+  layoutNameLimit,
   loadStudioPreferences,
   savePreferences,
   saveStudioPreferences,
@@ -48,6 +51,8 @@ export function App() {
   const [route, setRoute] = useState(getRoute)
   const [preferences, setPreferences] = useState(loadPreferences)
   const [studio, setStudio] = useState(loadStudioPreferences)
+  const [layoutDraft, setLayoutDraft] = useState('')
+  const [layoutSelection, setLayoutSelection] = useState('')
   const [tabs, setTabs] = useState<Tab[]>([])
   const counter = useRef(0)
   const [selected, setSelected] = useState<number>()
@@ -181,7 +186,7 @@ export function App() {
   useEffect(() => {
     document.title = active
       ? active.name[locale] + ' · DevTools'
-      : 'DevTools 2 · Developer Productivity Studio'
+      : 'DevTools 3 · Toolset Consolidation'
   }, [active, locale])
 
   function openPalette() {
@@ -249,6 +254,7 @@ export function App() {
 
   function clearWorkspace() {
     setTabs([])
+    setLayoutDraft('')
     setSelected(undefined)
     setPipelineInput('')
     setPipelineInitial([])
@@ -390,7 +396,7 @@ export function App() {
         <a className="brand" href="#/">
           <img src={'./mark.svg'} alt="" width="30" height="30" />
           <span>
-            DevTools <small>2</small>
+            DevTools <small>3</small>
           </span>
         </a>
         <nav aria-label={t('Main navigation', 'Navegação principal')}>
@@ -459,7 +465,7 @@ export function App() {
           {home && (
             <section className="studio-home">
               <div className="studio-hero">
-                <p className="studio-kicker">DevTools 2</p>
+                <p className="studio-kicker">DevTools 3</p>
                 <h1 ref={heading} tabIndex={-1}>
                   Developer
                   <br />
@@ -582,39 +588,121 @@ export function App() {
               </div>
               {route === '/workspace' && (
                 <div className="studio-actions">
+                  <label>
+                    {t('Layout name', 'Nome do layout')}{' '}
+                    <input
+                      value={layoutDraft}
+                      maxLength={layoutNameLimit}
+                      onChange={(event) => setLayoutDraft(event.target.value)}
+                    />
+                  </label>
                   <button
-                    disabled={!tabs.length}
-                    onClick={() =>
-                      updateStudio({
-                        ...studio,
-                        workspace: [...new Set(tabs.map((tab) => tab.id))],
-                      }) &&
-                      setFeedback(
-                        t(
-                          'Workspace layout saved.',
-                          'Configuração do workspace salva.',
-                        ),
+                    disabled={!tabs.length || !layoutName(layoutDraft)}
+                    onClick={() => {
+                      const name = layoutName(layoutDraft)
+                      if (!name) return
+                      const previous = studio.layouts.find(
+                        (layout) => layout.name === name,
                       )
-                    }
+                      if (!previous && studio.layouts.length >= layoutLimit) {
+                        setFeedback(
+                          t(
+                            'Saved layout limit reached.',
+                            'Limite de layouts salvos atingido.',
+                          ),
+                        )
+                        return
+                      }
+                      const layout = {
+                        name,
+                        tools: [...new Set(tabs.map((tab) => tab.id))],
+                      }
+                      const layouts = previous
+                        ? studio.layouts.map((item) =>
+                            item === previous ? layout : item,
+                          )
+                        : [...studio.layouts, layout]
+                      if (updateStudio({ ...studio, layouts })) {
+                        setLayoutDraft('')
+                        setLayoutSelection(name)
+                        setFeedback(
+                          t(
+                            'Workspace layout saved.',
+                            'Configuração do workspace salva.',
+                          ),
+                        )
+                      }
+                    }}
                   >
                     {t('Save tool layout', 'Salvar ferramentas')}
                   </button>
+                  <label>
+                    {t('Saved layout', 'Layout salvo')}{' '}
+                    <select
+                      value={layoutSelection}
+                      onChange={(event) =>
+                        setLayoutSelection(event.target.value)
+                      }
+                    >
+                      <option value="">
+                        {t('Choose a layout', 'Escolher layout')}
+                      </option>
+                      {studio.layouts.map(({ name }) => (
+                        <option key={name}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
                   <button
-                    disabled={!studio.workspace.length || tabs.length >= 12}
+                    disabled={
+                      !layoutSelection ||
+                      !studio.layouts.some(
+                        (item) => item.name === layoutSelection,
+                      )
+                    }
                     onClick={() => {
-                      const additions = studio.workspace
-                        .filter((id) => !tabs.some((tab) => tab.id === id))
-                        .slice(0, 12 - tabs.length)
-                      const restored = additions.map((id) => ({
-                        key: ++counter.current,
-                        id,
-                        input: '',
-                      }))
-                      setTabs([...tabs, ...restored])
-                      if (restored[0]) setSelected(restored[0].key)
+                      const layout = studio.layouts.find(
+                        (item) => item.name === layoutSelection,
+                      )
+                      if (!layout) return
+                      const ordered = layout.tools.map(
+                        (id) =>
+                          tabs.find((tab) => tab.id === id) ?? {
+                            key: ++counter.current,
+                            id,
+                            input: '',
+                          },
+                      )
+                      const extra = tabs.filter((tab) => !ordered.includes(tab))
+                      if (ordered.length + extra.length > 12) {
+                        setFeedback(
+                          t(
+                            'Close tabs to restore this layout.',
+                            'Feche abas para restaurar este layout.',
+                          ),
+                        )
+                        return
+                      }
+                      setTabs([...ordered, ...extra])
+                      setSelected(ordered[0]?.key)
                     }}
                   >
                     {t('Restore tool layout', 'Restaurar ferramentas')}
+                  </button>
+                  <button
+                    disabled={!layoutSelection}
+                    onClick={() => {
+                      if (
+                        updateStudio({
+                          ...studio,
+                          layouts: studio.layouts.filter(
+                            (item) => item.name !== layoutSelection,
+                          ),
+                        })
+                      )
+                        setLayoutSelection('')
+                    }}
+                  >
+                    {t('Delete layout', 'Apagar layout')}
                   </button>
                 </div>
               )}
@@ -771,7 +859,7 @@ export function App() {
                 <button
                   onClick={() => {
                     setPreferences(defaultPreferences())
-                    updateStudio({ ...studio, workspace: [] })
+                    updateStudio({ ...studio, layouts: [] })
                     setFeedback(
                       t('Preferences reset.', 'Preferências restauradas.'),
                     )

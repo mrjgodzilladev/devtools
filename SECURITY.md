@@ -5,3 +5,5 @@ Use GitHub’s private vulnerability form when it’s available. Include the aff
 If the form is unavailable, contact the maintainer privately before sharing details. [Maintainer profile](https://github.com/mrjgodzilladev)
 
 For the app’s security controls and their limits, see the [security notes](docs/SECURITY.md).
+
+See the [V3 audit](docs/AUDIT-V3.md) for the current candidate and its verification limits.

@@ -1,4 +1,31 @@
-# DevTools V2 · checkpoint
+# DevTools V3 · checkpoint
+
+## Onda 1 · baseline e CI
+
+- Workspace limpo na branch `feature/devtools-v3` em `7eeaea3470700764d46debe04e9f5e0788c52db3`, mesma revisão da V2.
+- CachyOS, Node 26.13.1, npm 12.2.3 e Chromium/ChromeDriver 158.0.8127.107. React 19.3.1, TypeScript 5.9.3, esbuild 0.28.2 e Prettier 3.10.1 confirmados.
+- A linha de base passou com 21 testes unitários, quatro de integração e 99,69% de linhas nos módulos TypeScript medidos. Recursos inicial e total, respectivamente, com 86.746 e 104.026 bytes gzip.
+- Matriz Node 24 e 26, verificações em branches de desenvolvimento e atualização seletiva das Actions. Evidência dos sete runs em [CI-V3.md](CI-V3.md).
+
+## Ondas 2 e 3 · contratos e Studio
+
+- Revisão dos 20 contratos, pesquisa do identificador DT-01 e regressões de Unicode, fórmulas CSV e alinhamento do diff.
+- Receitas com importação/exportação de arquivo, validação estrita e limite de resultados agregados do pipeline.
+- Layouts nomeados com migração da V2, filtros no Diff Studio e proteção contra mensagens atrasadas dos workers.
+
+## Onda 4 · candidatas
+
+- Quatro candidatas avaliadas e encaminhadas ao [backlog V4](BACKLOG-V4.md). O catálogo atual preserva 20 ferramentas.
+
+## Ondas 5 e 6 · medição e verificação
+
+- Comparativo de gzip, latência, CPU e RSS/PSS no [relatório de desempenho](COMPARATIVO-V2-V3.md). A candidata ficou em 89.173 bytes gzip no carregamento inicial.
+- Node 24.23.0 e 26.13.1 passaram nos checks com 24 testes unitários e quatro de integração. Chromium/ChromeDriver 158 passou no E2E com sandbox, em `/devtools/`. Axe-core executado em quatro telas.
+- A investigação de CI e a candidata estão prontas para revisão local. A próxima ação externa, quando autorizada, é executar o workflow no GitHub e conferir os dois jobs da matriz. Contraste manual, Firefox, Safari, leitor de tela e medidas por processo de worker seguem pendentes.
+
+## Histórico de referência
+
+### Checkpoint V2
 
 ## Onda 1 · baseline concluída
 

@@ -104,3 +104,5 @@ A revisão de código focou em quatro pontos. Engenharia e segurança conferiram
 - Diff, pipeline e regex usam workers dedicados e termináveis com prazos e limites. UUID e senhas usam Web Crypto. A UI mantém os avisos sobre decodificação de JWT e armazenamento de senhas com hashes simples.
 - Auditoria npm executada contra o registro em 4 de dezembro de 2026, com zero vulnerabilidades reportadas. O workflow mantém Actions fixadas por SHA completo, instalação por lockfile, permissões de leitura na verificação e permissões de Pages no job de deploy. A CI remota e a hospedagem final seguem sem execução nesta entrega.
 - Limites da revisão: Chromium local, sem certificação WCAG, Safari ou Firefox, verificação independente dos binários de dependências ou medição de memória em dispositivos reais. Processamento local não protege dados acessíveis por extensões, sistema, clipboard ou arquivos exportados.
+
+Os resultados da geração atual constam na [auditoria V3](AUDIT-V3.md).

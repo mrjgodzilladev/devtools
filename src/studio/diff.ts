@@ -73,8 +73,10 @@ export function diffText(left: string, right: string): Change[] {
   const result: Change[] = []
   let i = 0
   let j = 0
+  let pendingRemoval: Change | undefined
   while (i < a.length || j < b.length) {
     if (a[i] === b[j]) {
+      pendingRemoval = undefined
       i++
       j++
       continue
@@ -83,12 +85,13 @@ export function diffText(left: string, right: string): Change[] {
       i < a.length &&
       (j === b.length ||
         scores[(i + 1) * stride + j] >= scores[i * stride + j + 1])
-    const last = result.at(-1)
     if (removed) {
-      result.push({ kind: 'removed', path: String(i + 1), before: a[i++] })
-    } else if (last?.kind === 'removed') {
-      last.kind = 'changed'
-      last.after = b[j++]
+      pendingRemoval = { kind: 'removed', path: String(i + 1), before: a[i++] }
+      result.push(pendingRemoval)
+    } else if (pendingRemoval) {
+      pendingRemoval.kind = 'changed'
+      pendingRemoval.after = b[j++]
+      pendingRemoval = undefined
     } else result.push({ kind: 'added', path: String(j + 1), after: b[j++] })
   }
   return result

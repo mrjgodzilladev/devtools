@@ -28,6 +28,8 @@ export default function DiffStudio({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [compact, setCompact] = useState(false)
+  const [kind, setKind] = useState('')
+  const [path, setPath] = useState('')
   const current = useRef<{ worker: Worker; timer: number } | undefined>(
     undefined,
   )
@@ -42,6 +44,7 @@ export default function DiffStudio({
     setBusy(false)
     setChanges(undefined)
     setError('')
+    setPosition(0)
   }, [left, right, mode])
   function compare() {
     setError('')
@@ -58,6 +61,7 @@ export default function DiffStudio({
       current.current = {
         worker,
         timer: window.setTimeout(() => {
+          if (current.current?.worker !== worker) return
           finish()
           setError('timeout')
         }, 3_000),
@@ -84,7 +88,16 @@ export default function DiffStudio({
       setError('operation')
     }
   }
-  const active = changes?.[position]
+  const visible =
+    changes?.filter(
+      (change) =>
+        (!kind || change.kind === kind) &&
+        (mode !== 'json' ||
+          !path ||
+          (change.path || '$') === path ||
+          change.path.startsWith(path + '/')),
+    ) ?? []
+  const active = visible[position]
   const kinds = {
     added: t('Added', 'Adicionado'),
     removed: t('Removed', 'Removido'),
@@ -157,7 +170,58 @@ export default function DiffStudio({
         </p>
       )}
       {changes && !changes.length && (
-        <p role="status">{t('No differences.', 'Nenhuma diferença.')}</p>
+        <p role="status">
+          {mode === 'json'
+            ? t('No structural differences.', 'Nenhuma diferença estrutural.')
+            : t('No line differences.', 'Nenhuma diferença entre as linhas.')}
+        </p>
+      )}
+      {!!changes?.length && (
+        <div className="studio-actions">
+          <label>
+            {t('Change type', 'Tipo de alteração')}{' '}
+            <select
+              value={kind}
+              onChange={(event) => {
+                setKind(event.target.value)
+                setPosition(0)
+              }}
+            >
+              <option value="">
+                {t('All changes', 'Todas as alterações')}
+              </option>
+              {Object.entries(kinds).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {mode === 'json' && (
+            <label>
+              {t('JSON Pointer path', 'Caminho JSON Pointer')}{' '}
+              <input
+                value={path}
+                maxLength={2048}
+                onChange={(event) => {
+                  setPath(event.target.value)
+                  setPosition(0)
+                }}
+              />
+            </label>
+          )}
+          <p role="status">
+            {visible.length}/{changes.length} {t('changes', 'alterações')}
+          </p>
+        </div>
+      )}
+      {!!changes?.length && !visible.length && (
+        <p>
+          {t(
+            'No matching changes.',
+            'Nenhuma alteração corresponde aos filtros.',
+          )}
+        </p>
       )}
       {active && (
         <section className="studio-result">
@@ -169,7 +233,7 @@ export default function DiffStudio({
               {t('Previous difference', 'Diferença anterior')}
             </button>
             <button
-              disabled={position + 1 === changes!.length}
+              disabled={position + 1 === visible.length}
               onClick={() => setPosition(position + 1)}
             >
               {t('Next difference', 'Próxima diferença')}
@@ -179,7 +243,7 @@ export default function DiffStudio({
             </button>
           </div>
           <h2 aria-live="polite">
-            {position + 1}/{changes!.length} · {kinds[active.kind]} ·{' '}
+            {position + 1}/{visible.length} · {kinds[active.kind]} ·{' '}
             {active.path || '$'}
           </h2>
           <div className={compact ? 'studio-stack' : 'studio-split'}>

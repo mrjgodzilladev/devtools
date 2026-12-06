@@ -53,6 +53,7 @@ export default function Pipeline({
   const [status, setStatus] = useState('')
   const [failure, setFailure] = useState<{ index: number; code: string }>()
   const [busy, setBusy] = useState(false)
+  const [reading, setReading] = useState(false)
   const [complete, setComplete] = useState(false)
   const current = useRef<{ worker: Worker; timer: number } | undefined>(
     undefined,
@@ -77,6 +78,7 @@ export default function Pipeline({
   }, [input, stages])
 
   function execute() {
+    stop()
     setStatus('')
     setFailure(undefined)
     setComplete(false)
@@ -93,6 +95,7 @@ export default function Pipeline({
       current.current = {
         worker,
         timer: window.setTimeout(() => {
+          if (current.current?.worker !== worker) return
           finish()
           setFailure({ index: -1, code: 'timeout' })
         }, 4_000),
@@ -124,6 +127,37 @@ export default function Pipeline({
       setFailure({ index: -1, code: 'operation' })
     }
   }
+  function importRecipe(raw: string) {
+    setStages(parseRecipe(raw))
+    setStatus(t('Recipe loaded for review.', 'Receita carregada para revisão.'))
+  }
+
+  async function importFile(file: File) {
+    setReading(true)
+    try {
+      if (file.size > recipeLimit * 3) throw new Error('limit')
+      const raw = new TextDecoder('utf-8', { fatal: true }).decode(
+        await file.arrayBuffer(),
+      )
+      importRecipe(raw)
+    } catch {
+      setStatus(t('Invalid recipe.', 'Receita inválida.'))
+    } finally {
+      setReading(false)
+    }
+  }
+
+  function downloadRecipe() {
+    const url = URL.createObjectURL(
+      new Blob([serializeRecipe(stages)], { type: 'application/json' }),
+    )
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'devtools-recipe.json'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+
   function move(index: number, offset: number) {
     const next = [...stages]
     const target = index + offset
@@ -150,7 +184,7 @@ export default function Pipeline({
           onChange={(event) => setInput(event.target.value)}
         />
       </label>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || reading}>
         <legend>{t('Steps', 'Etapas')}</legend>
         <div className="studio-actions">
           <select
@@ -215,6 +249,21 @@ export default function Pipeline({
                 )}
                 <div className="studio-actions">
                   <button
+                    disabled={stages.length >= stageLimit}
+                    aria-label={
+                      t('Duplicate step', 'Duplicar etapa') + ' ' + (index + 1)
+                    }
+                    onClick={() =>
+                      setStages([
+                        ...stages.slice(0, index + 1),
+                        { ...stage },
+                        ...stages.slice(index + 1),
+                      ])
+                    }
+                  >
+                    {t('Duplicate', 'Duplicar')}
+                  </button>
+                  <button
                     aria-label={
                       t('Move up', 'Mover para cima') + ' ' + (index + 1)
                     }
@@ -260,7 +309,10 @@ export default function Pipeline({
         <button
           className="primary"
           disabled={
-            busy || incompatible >= 0 || !stages.some((step) => step.enabled)
+            busy ||
+            reading ||
+            incompatible >= 0 ||
+            !stages.some((step) => step.enabled)
           }
           onClick={execute}
         >
@@ -271,13 +323,25 @@ export default function Pipeline({
           onClick={() => {
             stop()
             setBusy(false)
+            setResults([])
             setStatus(t('Run cancelled.', 'Execução cancelada.'))
           }}
         >
           {t('Cancel run', 'Cancelar execução')}
         </button>
         <button
-          disabled={busy || !stages.length}
+          disabled={reading || busy}
+          onClick={() => {
+            setInput('')
+            setStages([])
+            setRecipeText('')
+            setStatus('')
+          }}
+        >
+          {t('Clear pipeline', 'Limpar pipeline')}
+        </button>
+        <button
+          disabled={busy || reading || !stages.length}
           onClick={() =>
             setStatus(
               save(stages)
@@ -312,7 +376,10 @@ export default function Pipeline({
           }
         </p>
       )}
-      <div aria-label={t('Intermediate results', 'Resultados intermediários')}>
+      <div
+        role="group"
+        aria-label={t('Intermediate results', 'Resultados intermediários')}
+      >
         {results.map(({ index, value }) => (
           <details key={index}>
             <summary>
@@ -347,9 +414,30 @@ export default function Pipeline({
             'Receitas salvam IDs, ordem, etapas ativas e opções fixas. Entrada e resultados ficam em memória.',
           )}
         </p>
+        <button
+          disabled={busy || reading}
+          onClick={() => {
+            setInput('{"sample":"Orchard"}')
+            setStages([
+              { id: 'json.minify', enabled: true, option: '' },
+              { id: 'base64.encode', enabled: true, option: '' },
+            ])
+            setStatus(
+              t('Sample loaded for review.', 'Exemplo carregado para revisão.'),
+            )
+          }}
+        >
+          {t(
+            'Load sample recipe and input',
+            'Carregar receita e entrada de exemplo',
+          )}
+        </button>
         {recipes.map((recipe) => (
           <div className="studio-actions" key={recipe.id}>
-            <button disabled={busy} onClick={() => setStages(recipe.stages)}>
+            <button
+              disabled={busy || reading}
+              onClick={() => setStages(recipe.stages)}
+            >
               {t('Open recipe', 'Abrir receita')} {recipe.id} ·{' '}
               {recipe.stages.length} {t('steps', 'etapas')}
             </button>
@@ -358,6 +446,19 @@ export default function Pipeline({
             </button>
           </div>
         ))}
+        <label className="studio-field">
+          {t('Import recipe file', 'Importar arquivo de receita')}
+          <input
+            type="file"
+            accept=".json,application/json"
+            disabled={busy || reading}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void importFile(file)
+            }}
+          />
+        </label>
         <label className="studio-field">
           {t('Recipe JSON', 'JSON da receita')}
           <textarea
@@ -368,16 +469,10 @@ export default function Pipeline({
         </label>
         <div className="studio-actions">
           <button
-            disabled={busy}
+            disabled={busy || reading}
             onClick={() => {
               try {
-                setStages(parseRecipe(recipeText))
-                setStatus(
-                  t(
-                    'Recipe loaded for review.',
-                    'Receita carregada para revisão.',
-                  ),
-                )
+                importRecipe(recipeText)
               } catch {
                 setStatus(t('Invalid recipe.', 'Receita inválida.'))
               }
@@ -387,6 +482,9 @@ export default function Pipeline({
           </button>
           <button onClick={() => setRecipeText(serializeRecipe(stages))}>
             {t('Export JSON', 'Exportar JSON')}
+          </button>
+          <button onClick={downloadRecipe}>
+            {t('Download JSON', 'Baixar JSON')}
           </button>
           <button disabled={!recipeText} onClick={() => copy(recipeText)}>
             {t('Copy JSON', 'Copiar JSON')}

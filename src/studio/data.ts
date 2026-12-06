@@ -1,4 +1,4 @@
-import { checkSize, formatJson } from '../tools/transforms.ts'
+import { checkSize, formatJson, requireUnicode } from '../tools/transforms.ts'
 
 export type Json =
   null | boolean | number | string | Json[] | { [key: string]: Json }
@@ -153,7 +153,8 @@ export function jsonToCsv(input: string) {
   )
     throw new Error('table')
   function quote(text: string) {
-    if (/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(text)) throw new Error('formula')
+    if (/^[\s\p{Cc}\p{Cf}]*[=+@\-＝＋＠－]|^[\s\p{Cf}]*\p{Cc}/u.test(text))
+      throw new Error('formula')
     return '"' + text.replace(/"/g, '""') + '"'
   }
   return [
@@ -182,9 +183,22 @@ export function queryString(input: string, decode: boolean) {
   checkSize(input)
   if (decode) {
     const query = input.startsWith('?') ? input.slice(1) : input
-    // URLSearchParams alone tolerates malformed escapes and invalid UTF-8.
-    for (const field of query.split('&')) decodeURIComponent(field)
-    return JSON.stringify([...new URLSearchParams(query)], null, 2)
+    requireUnicode(query)
+    const decodeField = (value: string) =>
+      decodeURIComponent(value.replaceAll('+', ' '))
+    const pairs = query
+      .split('&')
+      .filter(Boolean)
+      .map((field) => {
+        const separator = field.indexOf('=')
+        return separator < 0
+          ? [decodeField(field), '']
+          : [
+              decodeField(field.slice(0, separator)),
+              decodeField(field.slice(separator + 1)),
+            ]
+      })
+    return JSON.stringify(pairs, null, 2)
   }
   const pairs = readJson(input)
   if (!Array.isArray(pairs) || pairs.length > 2_000) throw new Error('query')
@@ -197,6 +211,8 @@ export function queryString(input: string, decode: boolean) {
       typeof pair[1] !== 'string'
     )
       throw new Error('query')
+    requireUnicode(pair[0])
+    requireUnicode(pair[1])
     query.append(pair[0], pair[1])
   }
   return query.toString()

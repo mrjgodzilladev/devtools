@@ -111,12 +111,14 @@ export default function ToolWorkspace({
   }
 
   function runRegex() {
+    abort()
     const request = { pattern, flags: activeFlags.join(''), input }
     validateRegex(request)
     const worker = new Worker(new URL('./regex.worker.js', import.meta.url), {
       type: 'module',
     })
     const timeout = window.setTimeout(() => {
+      if (running.current?.worker !== worker) return
       clearOutput()
       setError('timeout')
     }, REGEX_TIMEOUT)
@@ -124,10 +126,12 @@ export default function ToolWorkspace({
     setBusy(true)
     worker.onerror = (event) => {
       event.preventDefault()
+      if (running.current?.worker !== worker) return
       clearOutput()
       setError('operation')
     }
     worker.onmessage = ({ data }) => {
+      if (running.current?.worker !== worker) return
       clearOutput()
       if (!data.ok) {
         setError(data.code)
