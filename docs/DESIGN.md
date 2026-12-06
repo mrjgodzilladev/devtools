@@ -1,6 +1,6 @@
 # Developer Workshop
 
-O DevTools abre no catálogo. A bancada digital usa superfícies de papel e grafite, destaque âmbar e uma marca desenhada a partir da vista frontal de uma mesa. O índice agrupa ferramentas por tarefa. Dentro de cada ferramenta, entrada e resultado dividem uma única superfície, com proporções adaptadas a editores, configurações e contagem.
+O DevTools abre no catálogo. Papel, grafite e âmbar são as cores da bancada. A marca lembra uma mesa vista de frente. O índice agrupa ferramentas por tarefa. Dentro de cada ferramenta, entrada e resultado dividem uma única superfície, com proporções adaptadas a editores, configurações e contagem.
 
 ## Auditoria inicial e comparação
 

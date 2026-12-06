@@ -1,57 +1,44 @@
-# DevTools
+# DevTools 3 · Toolset Consolidation
 
 [Read in English](README.md)
 
-Uma bancada local para formatar JSON, testar expressões regulares, inspecionar JWTs e resolver tarefas comuns de desenvolvimento. Entradas e resultados ficam na memória do navegador. O DevTools dispensa cadastro, APIs externas, anúncios e rastreadores.
+DevTools 3 é um studio local para desenvolvedores com 20 ferramentas, abas de trabalho, pipelines reutilizáveis e comparação de texto e JSON.
 
-| Área        | Ferramentas                                                         |
-| ----------- | ------------------------------------------------------------------- |
-| Dados       | Formatador JSON, gerador de UUID                                    |
-| Codificação | Base64, codificador e decodificador de componentes de URL           |
-| Segurança   | Gerador de hash SHA-256/384/512, gerador de senhas, inspetor de JWT |
-| Texto       | Testador de regex, contador de texto, conversor de caixa            |
-| Web         | Conversor de cores, conversor de timestamp Unix                     |
+[Documentação e contratos da V3](docs/DEVTOOLS-V3.md)
 
-O catálogo oferece busca instantânea, filtros por categoria, favoritas e ferramentas recentes. **Ctrl+K** ou **⌘+K** abre a paleta. Use ↑ e ↓ para navegar, Enter para abrir e Esc para fechar. A interface está disponível em português brasileiro e inglês, com temas claro, escuro e automático.
+| Para…                                   | Use                                                      |
+| --------------------------------------- | -------------------------------------------------------- |
+| Trabalhar com JSON ou IDs               | Formatador JSON, gerador de UUID                         |
+| Codificar ou decodificar texto          | Base64, codificação de URL                               |
+| Gerar hashes ou senhas, ou ler um token | Gerador de hash, gerador de senhas, inspetor de JWT      |
+| Trabalhar com texto                     | Testador de regex, contador de texto, conversor de caixa |
+| Converter cores ou horários             | Conversor de cores, conversor de timestamp Unix          |
 
-A bancada abre no índice de ferramentas, organizado por categoria. Editores compartilham uma superfície de entrada e saída. Geradores dão mais espaço aos resultados. Veja as [decisões de design](docs/DESIGN.md) e a [auditoria](docs/AUDIT.md).
+## Como usar
 
-## Instalação e uso
+Escolha uma ferramenta no catálogo ou abra a busca com **Ctrl+K** (**⌘K** no Mac). Marque com a estrela as ferramentas que você mais usa. A interface está em português e inglês, com tema claro, escuro ou do sistema.
 
-Instale Node.js 24 LTS ou Node.js 26 e npm. Na pasta do projeto, execute:
+## Como rodar localmente
+
+Você precisa do Node.js 24 LTS ou 26 e do npm. Na pasta do projeto:
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run dev
 ```
 
-Acesse http://127.0.0.1:5173/devtools/. Alterações no código recompilam o build. Atualize a página para visualizá-las.
+Abra [o app local](http://127.0.0.1:5173/devtools/). Depois de editar um arquivo, recarregue a página para ver a mudança.
 
-| Comando                    | Finalidade                                                            |
-| -------------------------- | --------------------------------------------------------------------- |
-| `npm run dev`              | Recompilar e servir localmente                                        |
-| `npm run build`            | Verificar tipos e gerar `dist/`                                       |
-| `npm run preview`          | Servir `dist/` em http://127.0.0.1:4173/devtools/                     |
-| `npm run typecheck`        | Verificar TypeScript estrito                                          |
-| `npm run lint`             | Identificar APIs proibidas no código da aplicação                     |
-| `npm run format:check`     | Verificar formatação com Prettier                                     |
-| `npm test`                 | Testar a lógica das ferramentas e as preferências                     |
-| `npm run test:coverage`    | Medir cobertura da lógica TypeScript exercitada                       |
-| `npm run test:integration` | Verificar HTML e worker gerados após o build                          |
-| `npm run test:e2e`         | Testar o build em Chromium com ChromeDriver                           |
-| `npm run check`            | Executar verificações estáticas, testes unitários, build e integração |
+O app usa React e TypeScript. O esbuild gera os arquivos estáticos. Rode `npm run check` para verificar e testar o código. Para ver o build de produção, rode `npm run build` e depois `npm run preview`.
 
-## Arquitetura e privacidade
+## O que fica no seu dispositivo
 
-React e TypeScript estrito compõem a interface. O esbuild produz arquivos estáticos e um worker separado de expressões regulares. A navegação usa fragmentos de URL compatíveis com subdiretórios. O app armazena tema, idioma e identificadores de ferramentas. A área de trabalho permanece em memória e é limpa ao sair de uma ferramenta ou trocar de idioma. A cópia e a exportação de UUIDs são ações explícitas.
+Entradas e resultados ficam na memória do navegador. O DevTools guarda o tema, o idioma os IDs das ferramentas favoritas e recentes e as configurações validadas de receitas e do layout de ferramentas. O app dispensa cadastro e não usa analytics. Ao copiar um resultado ou exportar UUIDs, os dados podem ficar na área de transferência ou no arquivo baixado.
 
-- [Arquitetura e como adicionar ferramentas](docs/ARCHITECTURE.md)
-- [Testes e capturas](docs/TESTING.md)
-- [Modelo de segurança](docs/SECURITY.md)
-- [Publicação e hospedagem](docs/PUBLISHING.md)
-- [Contribuição](CONTRIBUTING.md)
-- [Roadmap](docs/ROADMAP.md)
+## Como contribuir
 
-O endereço planejado para a demonstração é `https://mrjgodzilladev.github.io/devtools/`. As capturas reais serão geradas quando a jornada de navegador passar no CI. Veja as condições de release no [relatório de auditoria](docs/AUDIT.md).
+Encontrou um bug ou tem uma ideia? Abra uma issue ou envie um pull request. Use dados de exemplo ao relatar um problema. [Guia de contribuição](CONTRIBUTING.md)
 
-Projeto de MRJGodzilla sob a [licença MIT](LICENSE).
+[Código e ferramentas](docs/ARCHITECTURE.md) · [Testes](docs/TESTING.md) · [Hospedagem](docs/PUBLISHING.md) · [Segurança](SECURITY.md)
+
+Projeto de MRJGodzilla. [Licença MIT](LICENSE)

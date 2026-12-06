@@ -1,5 +1,6 @@
 import {
   lazy,
+  useId,
   Suspense,
   useEffect,
   useRef,
@@ -14,18 +15,57 @@ import {
   type Tool,
   type ToolId,
 } from './tools/registry'
-import { loadPreferences, savePreferences, themes } from './preferences'
+import {
+  defaultPreferences,
+  loadPreferences,
+  layoutLimit,
+  layoutName,
+  layoutNameLimit,
+  loadStudioPreferences,
+  savePreferences,
+  saveStudioPreferences,
+  themes,
+} from './preferences'
+import { operations, pipelineLimit, type Stage } from './studio/operations'
 
 import { InfoPage, github } from './InfoPage'
 import { Catalog } from './Catalog'
 
-const Workspace = lazy(() => import('./tools/ToolWorkspace'))
+const ToolTab = lazy(() => import('./studio/ToolTab'))
+const Pipeline = lazy(() => import('./studio/Pipeline'))
+const DataStudio = lazy(() => import('./studio/DataStudio'))
+const DiffStudio = lazy(() => import('./studio/DiffStudio'))
+const modules = [
+  ['/workspace', '▤', 'Workspace', 'Workspace'],
+  ['/data', '{}', 'Data Studio', 'Data Studio'],
+  ['/pipeline', '⊸', 'Pipeline Studio', 'Pipeline Studio'],
+  ['/diff', '±', 'Diff Studio', 'Diff Studio'],
+  ['/privacy', '◇', 'Privacy Center', 'Central de privacidade'],
+  ['/settings', '⚙', 'Settings', 'Configurações'],
+] as const
+type Tab = { key: number; id: ToolId; input: string }
 const getRoute = () => window.location.hash.slice(1) || '/'
 const toolPath = (id: ToolId) => '#/tools/' + id
 
 export function App() {
   const [route, setRoute] = useState(getRoute)
   const [preferences, setPreferences] = useState(loadPreferences)
+  const [studio, setStudio] = useState(loadStudioPreferences)
+  const [layoutDraft, setLayoutDraft] = useState('')
+  const [layoutSelection, setLayoutSelection] = useState('')
+  const [tabs, setTabs] = useState<Tab[]>([])
+  const counter = useRef(0)
+  const [selected, setSelected] = useState<number>()
+  const [pipelineInput, setPipelineInput] = useState('')
+  const [pipelineRevision, setPipelineRevision] = useState(0)
+  const [pipelineInitial, setPipelineInitial] = useState<Stage[]>([])
+  const [left, setLeft] = useState('')
+  const [right, setRight] = useState('')
+  const [nextDiffSide, setNextDiffSide] = useState<'left' | 'right'>('left')
+  const [visited, setVisited] = useState<string[]>([route])
+  const [generation, setGeneration] = useState(0)
+  const [tabTool, setTabTool] = useState<ToolId>('json')
+  const studioTabsId = useId()
   const [category, setCategory] = useState<Category | 'all'>('all')
   const [query, setQuery] = useState('')
   const [paletteQuery, setPaletteQuery] = useState('')
@@ -44,12 +84,58 @@ export function App() {
   const home = route === '/'
   const catalog = route === '/tools'
   const favoritesPage = route === '/favorites'
-  const toolsVisible = home || catalog || favoritesPage
+  const toolsVisible = catalog || favoritesPage
+  const module = modules.find(([path]) => path === route)
+  const currentTab = active
+    ? [...tabs].reverse().find((tab) => tab.id === active.id)
+    : route === '/workspace'
+      ? tabs.find((tab) => tab.key === selected)
+      : undefined
+  const normalized = paletteQuery
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim()
+    .toLowerCase()
+  const matches = (...values: string[]) =>
+    values
+      .join(' ')
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .includes(normalized)
+  const visibleModules = modules.filter(([, , en, pt]) => matches(en, pt))
+  const visibleOperations = normalized
+    ? operations.filter((operation) => matches(operation.id, ...operation.name))
+    : []
+  const visibleRecipes = studio.recipes.filter((recipe) =>
+    matches(
+      'recipe receita ' + recipe.id,
+      ...recipe.stages.map((stage) => stage.id),
+    ),
+  )
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
   const filtered = searchTools(query, category).filter(
     (tool) => !favoritesPage || favorites.includes(tool.id),
   )
   const paletteTools = searchTools(paletteQuery)
+  const showPaletteLinks =
+    paletteTools.length +
+    visibleModules.length +
+    visibleOperations.length +
+    visibleRecipes.length
+
+  useEffect(() => {
+    setVisited((previous) =>
+      previous.includes(route)
+        ? previous
+        : [
+            ...previous.filter((path) =>
+              ['/pipeline', '/data', '/diff'].includes(path),
+            ),
+            route,
+          ],
+    )
+  }, [route])
 
   useEffect(() => {
     const change = () => {
@@ -93,12 +179,14 @@ export function App() {
   }, [active])
 
   useEffect(() => {
+    if (active && !currentTab && getRoute() === route)
+      openTab(active.id, '', false)
+  }, [active, currentTab, route])
+
+  useEffect(() => {
     document.title = active
       ? active.name[locale] + ' · DevTools'
-      : 'DevTools — ' +
-        (locale
-          ? 'Bancada local para desenvolvimento'
-          : 'A local developer workbench')
+      : 'DevTools 3 · Toolset Consolidation'
   }, [active, locale])
 
   function openPalette() {
@@ -110,6 +198,13 @@ export function App() {
 
   useEffect(() => {
     function keydown(event: globalThis.KeyboardEvent) {
+      if (event.isComposing || event.defaultPrevented) return
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))
+      )
+        return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         openPalette()
@@ -121,6 +216,95 @@ export function App() {
       window.clearTimeout(timer.current)
     }
   }, [])
+
+  function openTab(id: ToolId, input = '', navigate = true) {
+    if (tabs.length >= 12) {
+      if (navigate)
+        setFeedback(
+          t(
+            'Close a tab before opening another.',
+            'Feche uma aba antes de abrir outra.',
+          ),
+        )
+      return
+    }
+    const key = ++counter.current
+    setTabs((previous) =>
+      previous.length < 12 ? [...previous, { key, id, input }] : previous,
+    )
+    setSelected(key)
+    if (navigate) window.location.hash = '/workspace'
+  }
+
+  function closeTab(key: number) {
+    const index = tabs.findIndex((tab) => tab.key === key)
+    const remaining = tabs.filter((tab) => tab.key !== key)
+    setTabs(remaining)
+    if (currentTab?.key === key || selected === key) {
+      setSelected((remaining[index] ?? remaining.at(-1))?.key)
+      window.location.hash = '/workspace'
+    }
+    requestAnimationFrame(() =>
+      document
+        .getElementById(studioTabsId)
+        ?.querySelector<HTMLElement>('[aria-current="true"], button')
+        ?.focus(),
+    )
+  }
+
+  function clearWorkspace() {
+    setTabs([])
+    setLayoutDraft('')
+    setSelected(undefined)
+    setPipelineInput('')
+    setPipelineInitial([])
+    setPipelineRevision((value) => value + 1)
+    setLeft('')
+    setRight('')
+    setNextDiffSide('left')
+    setGeneration((value) => value + 1)
+    if (active) window.location.hash = '/workspace'
+    setFeedback(t('Workspace cleared.', 'Workspace limpo.'))
+  }
+
+  function updateStudio(next: typeof studio) {
+    if (!saveStudioPreferences(next)) {
+      setFeedback(
+        t(
+          'Browser storage is unavailable.',
+          'O armazenamento do navegador está indisponível.',
+        ),
+      )
+      return false
+    }
+    setStudio(next)
+    return true
+  }
+
+  function transfer(value: string, target: string) {
+    if (value.length > pipelineLimit) {
+      setFeedback(
+        t(
+          'Result exceeds the transfer limit.',
+          'O resultado excede o limite de transferência.',
+        ),
+      )
+      return
+    }
+    if (target === 'pipeline') {
+      setPipelineInput(value)
+      window.location.hash = '/pipeline'
+      return
+    }
+    const destination = findTool(target)
+    if (destination) openTab(destination.id, value)
+  }
+
+  function openRecipe(stages: Stage[]) {
+    setPipelineInitial(stages)
+    setPipelineRevision((previous) => previous + 1)
+    dialog.current?.close()
+  }
 
   function favorite(id: ToolId) {
     setPreferences((previous) => ({
@@ -138,8 +322,8 @@ export function App() {
     } catch {
       setFeedback(
         t(
-          'Clipboard unavailable. Copy the result manually.',
-          'Área de transferência indisponível. Copie o resultado manualmente.',
+          'Could not copy. Select and copy the result manually.',
+          'Não deu para copiar. Selecione e copie o resultado manualmente.',
         ),
       )
     }
@@ -189,12 +373,7 @@ export function App() {
 
   function nav(path: string, icon: string, label: string) {
     return (
-      <a
-        href={'#' + path}
-        aria-current={
-          route === path || (home && path === '/tools') ? 'page' : undefined
-        }
-      >
+      <a href={'#' + path} aria-current={route === path ? 'page' : undefined}>
         <span aria-hidden="true">{icon}</span>
         {label}
       </a>
@@ -216,16 +395,25 @@ export function App() {
       <aside className="sidebar">
         <a className="brand" href="#/">
           <img src={'./mark.svg'} alt="" width="30" height="30" />
-          <span>DevTools</span>
+          <span>
+            DevTools <small>3</small>
+          </span>
         </a>
         <nav aria-label={t('Main navigation', 'Navegação principal')}>
-          {nav('/tools', '⊞', t('Tools', 'Ferramentas'))}
+          {nav('/', '⌂', t('Overview', 'Visão geral'))}
+          {modules.slice(0, 1).map(([path, icon, en, pt]) => (
+            <div key={path}>{nav(path, icon, t(en, pt))}</div>
+          ))}
+          {nav('/tools', '⊞', t('Tool Library', 'Biblioteca'))}
+          {modules.slice(1).map(([path, icon, en, pt]) => (
+            <div key={path}>{nav(path, icon, t(en, pt))}</div>
+          ))}
           {nav('/favorites', '☆', t('Favorites', 'Favoritas'))}
         </nav>
         {recent.length > 0 && (
           <nav
             className="recent"
-            aria-label={t('Recently used', 'Usadas recentemente')}
+            aria-label={t('Recently used', 'Ferramentas recentes')}
           >
             <p>{t('Recent', 'Recentes')}</p>
             {recent
@@ -243,7 +431,7 @@ export function App() {
         <header className="topbar">
           <button type="button" className="command" onClick={openPalette}>
             <span className="search-icon" aria-hidden="true" />
-            {t('Jump to a tool', 'Abrir ferramenta')} <kbd>{shortcut}</kbd>
+            {t('Command Center', 'Central de comandos')} <kbd>{shortcut}</kbd>
           </button>
           <div className="preferences">
             <select
@@ -274,6 +462,65 @@ export function App() {
           </div>
         </header>
         <main id="main" className="content">
+          {home && (
+            <section className="studio-home">
+              <div className="studio-hero">
+                <p className="studio-kicker">DevTools 3</p>
+                <h1 ref={heading} tabIndex={-1}>
+                  Developer
+                  <br />
+                  Productivity Studio
+                </h1>
+                <p>
+                  {t(
+                    'Open a task, transform its data and keep working locally.',
+                    'Abra uma tarefa, transforme os dados e continue trabalhando localmente.',
+                  )}
+                </p>
+                <div className="studio-actions">
+                  <a className="primary" href="#/workspace">
+                    {t('Open workspace', 'Abrir workspace')}
+                  </a>
+                  <a href="#/tools">
+                    {t('Explore tool library', 'Explorar biblioteca')}
+                  </a>
+                </div>
+              </div>
+              <div className="studio-launch">
+                {[
+                  [
+                    '/data',
+                    'Data Studio',
+                    t(
+                      'Validate, inspect and convert structured data.',
+                      'Valide, inspecione e converta dados estruturados.',
+                    ),
+                  ],
+                  [
+                    '/pipeline',
+                    'Pipeline Studio',
+                    t(
+                      'Chain operations and save recipes.',
+                      'Encadeie operações e salve receitas.',
+                    ),
+                  ],
+                  [
+                    '/diff',
+                    'Diff Studio',
+                    t(
+                      'Review changes in text and JSON.',
+                      'Revise alterações em texto e JSON.',
+                    ),
+                  ],
+                ].map(([path, name, description]) => (
+                  <a className="studio-card" href={'#' + path} key={path}>
+                    <strong>{name} ↗</strong>
+                    <span>{description}</span>
+                  </a>
+                ))}
+              </div>
+            </section>
+          )}
           {toolsVisible && (
             <Catalog
               heading={heading}
@@ -306,42 +553,341 @@ export function App() {
                 </div>
                 {star(active)}
               </div>
-              <Suspense
-                fallback={
-                  <p role="status">
-                    {t('Loading tool…', 'Carregando ferramenta…')}
-                  </p>
-                }
-              >
-                <Workspace
-                  key={active.id + language}
-                  id={active.id}
-                  language={language}
-                  copy={copy}
-                  feedback={feedback}
-                />
-              </Suspense>
             </>
           )}
-          {!active && !toolsVisible && (
-            <InfoPage
-              route={route}
-              language={language}
-              heading={heading}
-              clearHistory={() => {
-                setPreferences((previous) => ({
-                  ...previous,
-                  favorites: [],
-                  recent: [],
-                }))
-                setFeedback(
-                  t(
-                    'Favorites and recent tools cleared.',
-                    'Favoritas e recentes limpas.',
-                  ),
-                )
-              }}
-            />
+          {module && (
+            <h1 className="studio-title" tabIndex={-1} ref={heading}>
+              {t(module[2], module[3])}
+            </h1>
+          )}
+          {(active || route === '/workspace') && (
+            <div className="studio-stack">
+              <div className="studio-actions">
+                <select
+                  aria-label={t('Tool for new tab', 'Ferramenta para nova aba')}
+                  value={tabTool}
+                  onChange={(event) =>
+                    setTabTool(findTool(event.target.value)!.id)
+                  }
+                >
+                  {searchTools('').map((tool) => (
+                    <option key={tool.id} value={tool.id}>
+                      {tool.name[locale]}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  disabled={tabs.length >= 12}
+                  onClick={() => openTab(tabTool)}
+                >
+                  {t('New tab', 'Nova aba')}
+                </button>
+                <button onClick={clearWorkspace}>
+                  {t('Clear workspace', 'Limpar workspace')}
+                </button>
+              </div>
+              {route === '/workspace' && (
+                <div className="studio-actions">
+                  <label>
+                    {t('Layout name', 'Nome do layout')}{' '}
+                    <input
+                      value={layoutDraft}
+                      maxLength={layoutNameLimit}
+                      onChange={(event) => setLayoutDraft(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    disabled={!tabs.length || !layoutName(layoutDraft)}
+                    onClick={() => {
+                      const name = layoutName(layoutDraft)
+                      if (!name) return
+                      const previous = studio.layouts.find(
+                        (layout) => layout.name === name,
+                      )
+                      if (!previous && studio.layouts.length >= layoutLimit) {
+                        setFeedback(
+                          t(
+                            'Saved layout limit reached.',
+                            'Limite de layouts salvos atingido.',
+                          ),
+                        )
+                        return
+                      }
+                      const layout = {
+                        name,
+                        tools: [...new Set(tabs.map((tab) => tab.id))],
+                      }
+                      const layouts = previous
+                        ? studio.layouts.map((item) =>
+                            item === previous ? layout : item,
+                          )
+                        : [...studio.layouts, layout]
+                      if (updateStudio({ ...studio, layouts })) {
+                        setLayoutDraft('')
+                        setLayoutSelection(name)
+                        setFeedback(
+                          t(
+                            'Workspace layout saved.',
+                            'Configuração do workspace salva.',
+                          ),
+                        )
+                      }
+                    }}
+                  >
+                    {t('Save tool layout', 'Salvar ferramentas')}
+                  </button>
+                  <label>
+                    {t('Saved layout', 'Layout salvo')}{' '}
+                    <select
+                      value={layoutSelection}
+                      onChange={(event) =>
+                        setLayoutSelection(event.target.value)
+                      }
+                    >
+                      <option value="">
+                        {t('Choose a layout', 'Escolher layout')}
+                      </option>
+                      {studio.layouts.map(({ name }) => (
+                        <option key={name}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    disabled={
+                      !layoutSelection ||
+                      !studio.layouts.some(
+                        (item) => item.name === layoutSelection,
+                      )
+                    }
+                    onClick={() => {
+                      const layout = studio.layouts.find(
+                        (item) => item.name === layoutSelection,
+                      )
+                      if (!layout) return
+                      const ordered = layout.tools.map(
+                        (id) =>
+                          tabs.find((tab) => tab.id === id) ?? {
+                            key: ++counter.current,
+                            id,
+                            input: '',
+                          },
+                      )
+                      const extra = tabs.filter((tab) => !ordered.includes(tab))
+                      if (ordered.length + extra.length > 12) {
+                        setFeedback(
+                          t(
+                            'Close tabs to restore this layout.',
+                            'Feche abas para restaurar este layout.',
+                          ),
+                        )
+                        return
+                      }
+                      setTabs([...ordered, ...extra])
+                      setSelected(ordered[0]?.key)
+                    }}
+                  >
+                    {t('Restore tool layout', 'Restaurar ferramentas')}
+                  </button>
+                  <button
+                    disabled={!layoutSelection}
+                    onClick={() => {
+                      if (
+                        updateStudio({
+                          ...studio,
+                          layouts: studio.layouts.filter(
+                            (item) => item.name !== layoutSelection,
+                          ),
+                        })
+                      )
+                        setLayoutSelection('')
+                    }}
+                  >
+                    {t('Delete layout', 'Apagar layout')}
+                  </button>
+                </div>
+              )}
+              {tabs.length > 0 && (
+                <nav
+                  className="studio-tabs"
+                  id={studioTabsId}
+                  aria-label={t(
+                    'Open tool tabs',
+                    'Abas de ferramentas abertas',
+                  )}
+                >
+                  {tabs.map((tab) => (
+                    <div key={tab.key}>
+                      <button
+                        aria-current={tab.key === currentTab?.key}
+                        onClick={() => {
+                          setSelected(tab.key)
+                          window.location.hash = '/workspace'
+                        }}
+                      >
+                        {findTool(tab.id)!.name[locale]}
+                      </button>
+                      <button
+                        aria-label={
+                          t('Close tab ', 'Fechar aba ') +
+                          findTool(tab.id)!.name[locale]
+                        }
+                        onClick={() => closeTab(tab.key)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </nav>
+              )}
+              {!currentTab && (
+                <p>
+                  {tabs.length >= 12
+                    ? t(
+                        'Close a tab to open another.',
+                        'Feche uma aba para abrir outra.',
+                      )
+                    : t(
+                        'Open a tool to start a local task.',
+                        'Abra uma ferramenta para iniciar uma tarefa local.',
+                      )}
+                </p>
+              )}
+            </div>
+          )}
+          <Suspense
+            fallback={<p role="status">{t('Loading…', 'Carregando…')}</p>}
+          >
+            {tabs.map((tab) => (
+              <div key={tab.key} hidden={currentTab?.key !== tab.key}>
+                <ToolTab
+                  id={tab.id}
+                  language={language}
+                  initial={tab.input}
+                  copy={copy}
+                  feedback={feedback}
+                  transfer={transfer}
+                />
+              </div>
+            ))}
+            {(route === '/pipeline' || visited.includes('/pipeline')) && (
+              <div hidden={route !== '/pipeline'}>
+                <Pipeline
+                  key={pipelineRevision}
+                  language={language}
+                  input={pipelineInput}
+                  setInput={setPipelineInput}
+                  recipes={studio.recipes}
+                  initial={pipelineInitial}
+                  copy={copy}
+                  save={(stages) => {
+                    if (studio.recipes.length >= 12) return false
+                    let id = 1
+                    while (studio.recipes.some((recipe) => recipe.id === id))
+                      id++
+                    return updateStudio({
+                      ...studio,
+                      recipes: [...studio.recipes, { id, stages }],
+                    })
+                  }}
+                  remove={(id) => {
+                    updateStudio({
+                      ...studio,
+                      recipes: studio.recipes.filter(
+                        (recipe) => recipe.id !== id,
+                      ),
+                    })
+                  }}
+                  transfer={(value) => {
+                    if (nextDiffSide === 'left') setLeft(value)
+                    else setRight(value)
+                    setNextDiffSide(nextDiffSide === 'left' ? 'right' : 'left')
+                    window.location.hash = '/diff'
+                  }}
+                />
+              </div>
+            )}
+            {(route === '/data' || visited.includes('/data')) && (
+              <div hidden={route !== '/data'}>
+                <DataStudio
+                  key={generation}
+                  language={language}
+                  copy={copy}
+                  transfer={(value) => transfer(value, 'pipeline')}
+                />
+              </div>
+            )}
+            {(route === '/diff' || visited.includes('/diff')) && (
+              <div hidden={route !== '/diff'}>
+                <DiffStudio
+                  key={generation}
+                  language={language}
+                  left={left}
+                  right={right}
+                  setLeft={setLeft}
+                  setRight={setRight}
+                  copy={copy}
+                />
+              </div>
+            )}
+          </Suspense>
+          {route === '/privacy' && (
+            <section className="studio-card">
+              <p>
+                {t(
+                  'Processing runs on this device. Editors, results and comparisons stay in memory until cleared or reloaded. The browser stores theme, language, favorites, recent tool IDs, saved tool layouts and recipe settings.',
+                  'O processamento roda neste dispositivo. Editores, resultados e comparações ficam em memória até limpar ou recarregar. O navegador armazena tema, idioma, favoritas, ferramentas recentes, layouts salvos e configurações de receitas.',
+                )}
+              </p>
+              <p>
+                {t(
+                  'Browser extensions, device access and clipboard history can affect privacy. Clearing the workspace releases application state from use; JavaScript memory cannot be erased on demand.',
+                  'Extensões, acesso ao dispositivo e histórico da área de transferência podem afetar a privacidade. Limpar o workspace libera o estado da aplicação; a memória JavaScript não pode ser apagada sob demanda.',
+                )}
+              </p>
+              <div className="studio-actions">
+                <button onClick={clearWorkspace}>
+                  {t('Clear workspace', 'Limpar workspace')}
+                </button>
+                <button
+                  onClick={() =>
+                    updateStudio({ ...studio, recipes: [] }) &&
+                    setFeedback(t('Recipes deleted.', 'Receitas apagadas.'))
+                  }
+                >
+                  {t('Delete all recipes', 'Apagar todas as receitas')}
+                </button>
+                <button
+                  onClick={() => {
+                    setPreferences(defaultPreferences())
+                    updateStudio({ ...studio, layouts: [] })
+                    setFeedback(
+                      t('Preferences reset.', 'Preferências restauradas.'),
+                    )
+                  }}
+                >
+                  {t('Reset preferences', 'Restaurar preferências')}
+                </button>
+              </div>
+            </section>
+          )}
+          {route === '/settings' && (
+            <section className="studio-card">
+              <p>
+                {t(
+                  'Choose language and theme in the toolbar. Open tabs and their values remain available when these settings change.',
+                  'Escolha idioma e tema na barra superior. As abas abertas e seus valores continuam disponíveis ao alterar essas opções.',
+                )}
+              </p>
+              <a href="#/shortcuts">
+                {t('Keyboard shortcuts', 'Atalhos de teclado')}
+              </a>
+              <a href="#/privacy">
+                {t('Manage local storage', 'Gerenciar armazenamento local')}
+              </a>
+            </section>
+          )}
+          {!active && !toolsVisible && !home && !module && (
+            <InfoPage route={route} language={language} heading={heading} />
           )}
           {!active && (
             <div className="toast" role="status">
@@ -377,7 +923,7 @@ export function App() {
           <input
             ref={paletteField}
             type="search"
-            aria-label={t('Search tools', 'Pesquisar ferramentas')}
+            aria-label={t('Search tools', 'Buscar ferramentas')}
             placeholder={t('Find a tool…', 'Buscar ferramenta…')}
             value={paletteQuery}
             onChange={(event) =>
@@ -403,9 +949,60 @@ export function App() {
               <span aria-hidden="true">↵</span>
             </a>
           ))}
-          {!paletteTools.length && (
+          {visibleModules.map(([path, icon, en, pt]) => (
+            <a
+              key={path}
+              className="palette-link"
+              href={'#' + path}
+              onClick={() => dialog.current?.close()}
+            >
+              <span aria-hidden="true">{icon}</span>
+              {t(en, pt)}
+            </a>
+          ))}
+          {visibleOperations.map((operation) => (
+            <a
+              key={operation.id}
+              className="palette-link"
+              href="#/pipeline"
+              onClick={() =>
+                openRecipe([
+                  {
+                    id: operation.id,
+                    enabled: true,
+                    option: operation.options[0] ?? '',
+                  },
+                ])
+              }
+            >
+              <span aria-hidden="true">⊸</span>
+              {operation.name[locale]}
+            </a>
+          ))}
+          {visibleRecipes.map((recipe) => (
+            <a
+              key={recipe.id}
+              className="palette-link"
+              href="#/pipeline"
+              onClick={() => openRecipe(recipe.stages)}
+            >
+              <span aria-hidden="true">▤</span>
+              {t('Recipe', 'Receita')} {recipe.id}
+            </a>
+          ))}
+          {!normalized && (
+            <a
+              className="palette-link"
+              href="#/shortcuts"
+              onClick={() => dialog.current?.close()}
+            >
+              <span aria-hidden="true">⌘</span>
+              {t('Keyboard shortcuts', 'Atalhos de teclado')}
+            </a>
+          )}
+          {!showPaletteLinks && (
             <p className="empty" role="status">
-              {t('No matching tools.', 'Nenhuma ferramenta encontrada.')}
+              {t('No tools found.', 'Nenhuma ferramenta encontrada.')}
             </p>
           )}
         </div>

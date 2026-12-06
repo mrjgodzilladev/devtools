@@ -208,8 +208,8 @@ test('timestamps preserve milliseconds, negative seconds, UTC and valid civil da
   assert.throws(() => timestamp('8640000000000001', false, true, false), /date/)
 })
 
-test('registry contains 12 unique tools and searches in both languages', () => {
-  assert.equal(new Set(tools.map((tool) => tool.id)).size, 12)
+test('registry contains 20 unique tools and searches in both languages', () => {
+  assert.equal(new Set(tools.map((tool) => tool.id)).size, 20)
   assert.equal(findTool('wrong'), undefined)
   assert.deepEqual(
     searchTools('gerador senha', 'security').map((tool) => tool.id),
@@ -217,7 +217,7 @@ test('registry contains 12 unique tools and searches in both languages', () => {
   )
   assert.ok(searchTools('CODIFICACAO').some((tool) => tool.id === 'base64'))
   assert.deepEqual(searchTools('json', 'web'), [])
-  assert.equal(searchTools('').length, 12)
+  assert.equal(searchTools('').length, 20)
 })
 
 test('preferences store only supported fields and handle unavailable storage', () => {
@@ -284,5 +284,281 @@ test('text inputs enforce their bounds and handle empty values', async () => {
   assert.equal(
     await hash('', 'SHA-256'),
     'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+  )
+})
+
+test('V2 operation contracts validate options, compatibility and recipe payloads', async () => {
+  const { executeOperation, incompatibleStage, parseRecipe, serializeRecipe } =
+    await import('../src/studio/operations.ts')
+  const stages = [
+    { id: 'json.minify', option: '', enabled: true },
+    { id: 'base64.encode', option: '', enabled: true },
+    { id: 'digest', option: 'SHA-256', enabled: true },
+  ]
+  assert.equal(incompatibleStage(stages), -1)
+  assert.equal(incompatibleStage([stages[1], stages[0]]), 1)
+  assert.equal(
+    incompatibleStage([stages[1], { ...stages[0], enabled: false }]),
+    -1,
+  )
+  assert.deepEqual(parseRecipe(serializeRecipe(stages)), stages)
+  assert.throws(
+    () =>
+      parseRecipe(
+        JSON.stringify({
+          version: 1,
+          input: 'private',
+          stages: [{ ...stages[0], value: 'private' }],
+        }),
+      ),
+    /recipe/,
+  )
+  assert.throws(
+    () => parseRecipe(serializeRecipe([{ ...stages[0], id: 'unregistered' }])),
+    /recipe/,
+  )
+  assert.throws(
+    () => parseRecipe(serializeRecipe(Array(13).fill(stages[0]))),
+    /recipe/,
+  )
+  assert.throws(() => executeOperation('digest', 'abc', 'MD5'), /operation/)
+  assert.equal(
+    await executeOperation('digest', 'abc', 'SHA-256'),
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+  )
+})
+
+test('JSON tree and pointer preserve types and restrict paths to own properties', async () => {
+  const { readJson, jsonTree, resolvePointer } =
+    await import('../src/studio/data.ts')
+  const json = readJson('{"a/b":{"~key":[null,true,"Olá"]},"__proto__":"data"}')
+  assert.equal(
+    jsonTree(json).find((node) => node.path === '/a~1b/~0key/0').type,
+    'null',
+  )
+  assert.equal(resolvePointer(json, '/a~1b/~0key/2').value, '"Olá"')
+  assert.equal(resolvePointer(json, '/__proto__').value, '"data"')
+  assert.throws(() => resolvePointer(json, '/constructor'), /pointer/)
+  assert.throws(() => resolvePointer(json, '/a~1b/~0key/length'), /pointer/)
+  assert.throws(() => readJson('{"a":1,"\\u0061":2}'), /duplicate/)
+  assert.throws(() => readJson('{"large":9007199254740993}'), /precision/)
+  assert.throws(() => readJson('['.repeat(41) + '0' + ']'.repeat(41)), /depth/)
+})
+
+test('CSV round-trips Unicode, quotes, line endings, and empty strings without coercion', async () => {
+  const { csvToJson, jsonToCsv, parseCsv } =
+    await import('../src/studio/data.ts')
+  const records = [
+    { name: 'Olá, "mundo"', note: 'first\nsecond', id: '0001' },
+    { name: '', note: '', id: '2' },
+  ]
+  assert.deepEqual(
+    JSON.parse(csvToJson(jsonToCsv(JSON.stringify(records)))),
+    records,
+  )
+  assert.deepEqual(
+    JSON.parse(csvToJson('name,id\r\nAna,9007199254740993\r\n')),
+    [{ name: 'Ana', id: '9007199254740993' }],
+  )
+  assert.throws(() => parseCsv('name\n"unterminated'), /csv/)
+  assert.throws(() => csvToJson('name,id\nAlice'), /csv/)
+  assert.throws(() => jsonToCsv('[{"n":1}]'), /table/)
+  assert.throws(() => jsonToCsv('[{"n":" =1+1"}]'), /formula/)
+})
+
+test('query, escaped string and data size tools handle Unicode and invalid input', async () => {
+  const { queryString, escapeString, dataSize } =
+    await import('../src/studio/data.ts')
+  const pairs = [
+    ['q', 'a+b á'],
+    ['q', ''],
+    ['δοκιμή', '🪐'],
+  ]
+  assert.deepEqual(
+    JSON.parse(queryString(queryString(JSON.stringify(pairs), false), true)),
+    pairs,
+  )
+  assert.throws(() => queryString('q=%ff', true), URIError)
+  const original = 'A🪐\n"\\'
+  assert.equal(escapeString(escapeString(original, false), true), original)
+  assert.throws(() => escapeString('5', true), /string/)
+  assert.deepEqual(dataSize('é🪐'), { utf8: 6, utf16: 3, codePoints: 2 })
+})
+
+test('text and JSON diff report additions, removals and changes within limits', async () => {
+  const { diffJson, diffText } = await import('../src/studio/diff.ts')
+  assert.deepEqual(diffJson('{"a":1,"b":2}', '{ "b":2,"a":1 }'), [])
+  assert.deepEqual(
+    diffJson('{"a":1,"b":2}', '{"a":3,"c":4}').map((item) => [
+      item.kind,
+      item.path,
+    ]),
+    [
+      ['changed', '/a'],
+      ['removed', '/b'],
+      ['added', '/c'],
+    ],
+  )
+  assert.deepEqual(
+    diffText('a\nb\nc', 'a\nB\nc\nd').map((item) => item.kind),
+    ['changed', 'added'],
+  )
+  assert.equal(diffText('a\nb', 'a')[0].kind, 'removed')
+  assert.throws(() => diffText('x\n'.repeat(1001), ''), /limit/)
+})
+
+test('studio preferences save only registered recipe options and tool IDs', async () => {
+  const { loadStudioPreferences, saveStudioPreferences, studioKey } =
+    await import('../src/preferences.ts')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  let stored
+  const storage = {
+    getItem: () => stored,
+    setItem: (key, value) => {
+      assert.equal(key, studioKey)
+      stored = value
+    },
+  }
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: storage,
+  })
+  try {
+    const stages = [{ id: 'json.minify', enabled: true, option: '' }]
+    assert.deepEqual(loadStudioPreferences(), { recipes: [], layouts: [] })
+    assert.equal(
+      saveStudioPreferences({
+        layouts: [
+          {
+            name: ' Layout ',
+            tools: ['json', 'unknown', 'json', 'json-csv'],
+            secret: 'ignore',
+          },
+        ],
+        recipes: [
+          {
+            id: 1,
+            input: 'secret',
+            stages: [{ ...stages[0], output: 'secret' }],
+          },
+        ],
+      }),
+      true,
+    )
+    assert.doesNotMatch(stored, /secret/)
+    assert.deepEqual(loadStudioPreferences(), {
+      layouts: [{ name: 'Layout', tools: ['json', 'json-csv'] }],
+      recipes: [{ id: 1, stages }],
+    })
+    assert.equal(
+      saveStudioPreferences({
+        layouts: [],
+        recipes: [{ id: 1, stages: [{ ...stages[0], option: 'secret' }] }],
+      }),
+      false,
+    )
+    stored =
+      '{"recipes":[{"id":1,"stages":[{"id":"unknown"}]}],"workspace":["hash"]}'
+    assert.deepEqual(loadStudioPreferences(), {
+      layouts: [{ name: 'Workspace', tools: ['hash'] }],
+      recipes: [],
+    })
+    stored = '{"layouts":[],"workspace":["hash"]}'
+    assert.deepEqual(loadStudioPreferences().layouts, [])
+    stored =
+      '{"layouts":[{"name":"Unicode 雪","tools":["hash"]},{"name":"Unicode 雪","tools":["json"]},{"name":"\\u202ebad","tools":["json"]}]}'
+    assert.deepEqual(loadStudioPreferences().layouts, [
+      { name: 'Unicode 雪', tools: ['hash'] },
+    ])
+    stored = 'invalid JSON'
+    assert.deepEqual(loadStudioPreferences(), { recipes: [], layouts: [] })
+    storage.setItem = () => {
+      throw new Error('quota')
+    }
+    assert.equal(saveStudioPreferences({ recipes: [], layouts: [] }), false)
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete globalThis.localStorage
+  }
+})
+
+test('recipe files reject unexpected and duplicate fields even in disabled steps', async () => {
+  const { parseRecipe } = await import('../src/studio/operations.ts')
+  for (const raw of [
+    '{"version":1,"version":1,"stages":[]}',
+    '{"version":1,"stages":[],"__proto__":{}}',
+    '{"version":1,"stages":[{"id":"url.encode","enabled":false,"option":"","url":"https://example.invalid"}]}',
+  ])
+    assert.throws(() => parseRecipe(raw))
+})
+
+test('UTF-8 transforms reject unpaired surrogates and keep valid surrogate pairs', async () => {
+  const { encodeBase64, decodeBase64 } =
+    await import('../src/tools/transforms.ts')
+  const { hash } = await import('../src/tools/generators.ts')
+  const { queryString, jsonToCsv } = await import('../src/studio/data.ts')
+  for (const input of ['\uD800', 'A\uDC00']) {
+    assert.throws(() => encodeBase64(input), /unicode/)
+    await assert.rejects(hash(input, 'SHA-256'), /unicode/)
+    assert.throws(
+      () => queryString(JSON.stringify([['key', input]]), false),
+      /unicode/,
+    )
+  }
+  for (const symbol of ['😀', '雪', '\uFEFF', '\u0000']) {
+    assert.equal(decodeBase64(encodeBase64(symbol)), symbol)
+  }
+  assert.deepEqual(JSON.parse(queryString('??name=a+b&name=%2B', true)), [
+    ['?name', 'a b'],
+    ['name', '+'],
+  ])
+  for (const prefix of ['  \t', '\u0000=', '\u200b+', '＝', ' \r']) {
+    assert.throws(
+      () => jsonToCsv(JSON.stringify([{ cell: prefix + '123' }])),
+      /formula/,
+    )
+  }
+})
+
+test('diff keeps edits separated by an unchanged anchor and bounds dense comparisons', async () => {
+  const { diffText } = await import('../src/studio/diff.ts')
+  assert.deepEqual(diffText('removed\nanchor', 'anchor\nadded'), [
+    { kind: 'removed', path: '1', before: 'removed' },
+    { kind: 'added', path: '2', after: 'added' },
+  ])
+  const sample = (char) => Array(1000).fill(char.repeat(98)).join('\n')
+  const changes = diffText(sample('a'), sample('b'))
+  assert.equal(changes.length, 1999)
+})
+
+test('operation dispatch rejects invalid options and enforces operation limits', async () => {
+  const { executeOperation, parseRecipe, recipeLimit, stageLimit } =
+    await import('../src/studio/operations.ts')
+  assert.throws(() => executeOperation('unknown', ''), { message: 'operation' })
+  assert.throws(() => executeOperation('url.encode', 'a', 'extra'), {
+    message: 'operation',
+  })
+  assert.throws(() => executeOperation('url.encode', 'a'.repeat(100_001)), {
+    message: 'limit',
+  })
+  assert.throws(() => parseRecipe(' '.repeat(recipeLimit + 1)), {
+    message: 'limit',
+  })
+  const stage = { id: 'url.encode', enabled: true, option: '' }
+  const raw = (count) =>
+    JSON.stringify({ version: 1, stages: Array(count).fill(stage) })
+  assert.equal(parseRecipe(raw(stageLimit)).length, stageLimit)
+  assert.throws(() => parseRecipe(raw(stageLimit + 1)), { message: 'recipe' })
+})
+
+test('Unicode transformations preserve valid pairs and classify malformed input', () => {
+  assert.equal(encodeBase64('𐐷'), '8JCQtw==')
+  assert.throws(() => encodeBase64('\udfff'), { message: 'unicode' })
+  assert.throws(() => decodeBase64('////'), { message: 'utf8' })
+  assert.throws(() => decodeBase64('YR=='), { message: 'base64' })
+  assert.throws(
+    () =>
+      formatJson('['.repeat(90) + '0,'.repeat(2_000) + '0' + ']'.repeat(90), 4),
+    { message: 'limit' },
   )
 })

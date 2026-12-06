@@ -1,5 +1,9 @@
-# Security policy
+# Reporting a security issue
 
-Report vulnerabilities through the private advisory form when available. Include impact, affected version and synthetic details from a local test. Keep passwords, real JWTs and personal information out of reports. [Private advisory form](https://github.com/mrjgodzilladev/devtools/security/advisories/new)
+Use GitHub’s private vulnerability form when it’s available. Include the affected version, what someone could do with the issue, and steps using sample data. Keep real passwords, tokens, API keys, and personal information out of the report. [Private report form](https://github.com/mrjgodzilladev/devtools/security/advisories/new)
 
-The repository maintainer must enable private vulnerability reporting before public launch. See the [threat model](docs/SECURITY.md) for application controls and hosting limits.
+If the form is unavailable, contact the maintainer privately before sharing details. [Maintainer profile](https://github.com/mrjgodzilladev)
+
+For the app’s security controls and their limits, see the [security notes](docs/SECURITY.md).
+
+See the [V3 audit](docs/AUDIT-V3.md) for the current candidate and its verification limits.

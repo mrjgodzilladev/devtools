@@ -1,57 +1,44 @@
-# DevTools
+# DevTools 3 · Toolset Consolidation
 
 [Leia em português](README.pt-BR.md)
 
-A local developer workbench for formatting JSON, testing regular expressions, inspecting JWTs and other everyday tasks. Tool inputs and results stay in browser memory. DevTools requires no account and uses no external API, ads or analytics.
+DevTools 3 is a local-first developer productivity studio with 20 tools, work tabs, reusable data pipelines, and text and JSON comparisons.
 
-| Area     | Tools                                                             |
-| -------- | ----------------------------------------------------------------- |
-| Data     | JSON Formatter, UUID Generator                                    |
-| Encoding | Base64, URL Component Encoder/Decoder                             |
-| Security | SHA-256/384/512 Hash Generator, Password Generator, JWT Inspector |
-| Text     | Regex Tester, Text Counter, Case Converter                        |
-| Web      | Color Converter, Unix Timestamp Converter                         |
+[V3 documentation and tool contracts](docs/DEVTOOLS-V3.md)
 
-The catalog supports instant search, category filters, favorites and recent tools. Press **Ctrl+K** or **⌘+K** to find a tool from any page. Use ↑ and ↓ to move, Enter to open, and Escape to close. The interface supports English, Brazilian Portuguese, and light, dark and system themes.
+| If you need to…                              | Use                                               |
+| -------------------------------------------- | ------------------------------------------------- |
+| Work with JSON or IDs                        | JSON Formatter, UUID Generator                    |
+| Encode or decode text                        | Base64, URL Encoder / Decoder                     |
+| Generate a hash or password, or read a token | Hash Generator, Password Generator, JWT Inspector |
+| Work with text                               | Regex Tester, Text Counter, Case Converter        |
+| Convert colors or times                      | Color Converter, Unix Timestamp Converter         |
 
-The workshop opens on a grouped tool index. Editors share an input/output surface, and generators make more room for results. See the [design decisions](docs/DESIGN.md) and [release verification](docs/AUDIT.md).
+## Use it
 
-## Run locally
+Pick a tool from the catalog or press **Ctrl+K** (**⌘K** on Mac) to open the search palette. Star the tools you reach for often. You can switch between English and Brazilian Portuguese and choose light, dark, or system theme.
 
-Install Node.js 24 LTS or Node.js 26 and npm. From the project directory:
+## Run it locally
+
+You'll need Node.js 24 LTS or Node.js 26 and npm. In the project directory:
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run dev
 ```
 
-Open http://127.0.0.1:5173/devtools/. The watch build recompiles source changes. Refresh the browser to see them.
+Open [the local app](http://127.0.0.1:5173/devtools/). Refresh after editing a file to see the rebuilt app.
 
-| Command                    | Purpose                                                              |
-| -------------------------- | -------------------------------------------------------------------- |
-| `npm run dev`              | Watch and serve on loopback                                          |
-| `npm run build`            | Type-check and produce `dist/`                                       |
-| `npm run preview`          | Serve `dist/` on http://127.0.0.1:4173/devtools/                     |
-| `npm run typecheck`        | Check strict TypeScript                                              |
-| `npm run lint`             | Check application source for disallowed APIs                         |
-| `npm run format:check`     | Verify formatting with Prettier                                      |
-| `npm test`                 | Test tool logic and preferences                                      |
-| `npm run test:coverage`    | Measure coverage of the exercised TypeScript modules                 |
-| `npm run test:integration` | Verify the generated HTML and worker after a build                   |
-| `npm run test:e2e`         | Run the browser journey with Chromium and ChromeDriver after a build |
-| `npm run check`            | Run static checks, unit tests, build and integration tests           |
+The app uses React and TypeScript, with esbuild producing static files. To check the code and run the local test suite, use `npm run check`. For a production preview, run `npm run build`, then `npm run preview`.
 
-## Architecture and privacy
+## What stays on your device
 
-React and strict TypeScript provide the interface. esbuild creates static files and a separate regular-expression worker. Routes use the URL fragment and work below a hosting subdirectory. Browser preferences contain only theme, language and tool identifiers. The app keeps tool inputs and results in memory and clears the workspace when leaving a tool or changing language. Copy and UUID export are explicit actions.
+Inputs and results stay in browser memory. DevTools saves your theme, language, the IDs of favorite and recent tools, and validated recipe and workspace layout settings. There are no accounts or analytics. If you copy a result or export UUIDs, the clipboard or downloaded file can keep that data.
 
-- [Architecture and adding a tool](docs/ARCHITECTURE.md)
-- [Tests and browser captures](docs/TESTING.md)
-- [Security model](docs/SECURITY.md)
-- [Publish on GitHub Pages or another static host](docs/PUBLISHING.md)
-- [Contributing](CONTRIBUTING.md)
-- [Roadmap](docs/ROADMAP.md)
+## Contribute
 
-The planned demo is `https://mrjgodzilladev.github.io/devtools/`. Browser screenshots are generated by the E2E job when it runs successfully. The initial development run could not capture them. See the [verification report](docs/AUDIT.md) for release gates.
+Found a bug or have an idea? Open an issue or send a pull request. Use sample data when sharing an example. [Contributing guide](CONTRIBUTING.md)
 
-Created by MRJGodzilla. Distributed under the [MIT license](LICENSE).
+[Code and tools](docs/ARCHITECTURE.md) · [Tests](docs/TESTING.md) · [Hosting](docs/PUBLISHING.md) · [Security](SECURITY.md)
+
+Created by MRJGodzilla. [MIT license](LICENSE)

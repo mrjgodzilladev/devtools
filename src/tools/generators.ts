@@ -1,4 +1,4 @@
-import { checkSize } from './transforms.ts'
+import { checkSize, requireUnicode } from './transforms.ts'
 
 export const algorithms = ['SHA-256', 'SHA-384', 'SHA-512'] as const
 export async function hash(
@@ -6,6 +6,7 @@ export async function hash(
   algorithm: (typeof algorithms)[number],
 ) {
   checkSize(input)
+  requireUnicode(input)
   const result = await crypto.subtle.digest(
     algorithm,
     new TextEncoder().encode(input),

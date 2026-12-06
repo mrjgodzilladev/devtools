@@ -1,4 +1,8 @@
-# Auditoria de entrega do MVP
+# Registro de verificações
+
+Os resultados abaixo retratam as sessões em que foram coletados. Mensagens sobre bloqueios e o parecer de release registram o estado naquele momento.
+
+## Entrega do MVP
 
 O código contém as doze ferramentas e os fluxos de navegação, busca, favoritas, recentes, temas e dois idiomas. Os critérios de release ainda dependem do navegador, da auditoria online e do pipeline remoto. A classificação abaixo separa problemas observados e lacunas de validação.
 
@@ -87,3 +91,20 @@ A nova tentativa de E2E encontrou `EPERM` ao abrir a prévia e o Chromium aborto
 | GitHub Actions e Pages                      | Preparado localmente | Fluxo limita permissões e exige acionamento manual com `publish`, em `main`, após verificação                                                                                                    | Validar workflow remoto, conta, ambiente e URL após autorização                                     |
 
 A revisão de código focou em quatro pontos. Engenharia e segurança conferiram build, worker, limites e dependências. Front-end, design visual e acessibilidade verificaram a hierarquia, o foco visível e a proximidade entre erro e controle. Design de produto e usuários iniciantes e experientes verificaram busca, caminhos de recuperação, atalhos, seleção e saída dos editores. A manutenção open-source revisou a distribuição, os guias e o controle de publicação. As observações de interação aguardam teste de navegador. [Critérios WCAG 2.2](https://www.w3.org/WAI/standards-guidelines/wcag/new-in-22/) · [Configuração do GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+## Revisão editorial
+
+`npm run check` passou com 15 testes unitários e dois de integração. A tentativa de E2E parou antes do navegador com `EPERM` em `127.0.0.1:4173`. A imagem do catálogo nos READMEs veio de uma captura real do build anterior. Os links relativos e suas âncoras foram conferidos no workspace.
+
+## Revisão de segurança V2
+
+- Renderização de texto, CSP com `connect-src 'none'` e `worker-src 'self'`, ativos relativos e zero dependências novas. O teste de navegador verifica texto literal e recursos do mesmo caminho local.
+- Receitas têm tamanho, versão, número de etapas, IDs e parâmetros de enumeração verificados. O armazenamento reconstrói os campos permitidos. A importação não executa. Entradas e resultados ficam fora de URLs, receitas e armazenamento. Downloads existentes usam Blob de texto e revogam a URL temporária.
+- JSON Pointer consulta propriedades próprias. Validação estrutural limita profundidade e rejeita duplicatas e números fora do intervalo aceito. A conversão CSV exige tabela textual e rejeita campos com aparência de fórmula ao produzir CSV. A interpretação posterior depende do aplicativo que receber a cópia.
+- Diff, pipeline e regex usam workers dedicados e termináveis com prazos e limites. UUID e senhas usam Web Crypto. A UI mantém os avisos sobre decodificação de JWT e armazenamento de senhas com hashes simples.
+- Auditoria npm executada contra o registro em 4 de dezembro de 2026, com zero vulnerabilidades reportadas. O workflow mantém Actions fixadas por SHA completo, instalação por lockfile, permissões de leitura na verificação e permissões de Pages no job de deploy. A CI remota e a hospedagem final seguem sem execução nesta entrega.
+- Limites da revisão: Chromium local, sem certificação WCAG, Safari ou Firefox, verificação independente dos binários de dependências ou medição de memória em dispositivos reais. Processamento local não protege dados acessíveis por extensões, sistema, clipboard ou arquivos exportados.
+
+Os resultados da geração atual constam na [auditoria V3](AUDIT-V3.md).
+
+O [hotfix V3](HOTFIX-V3.md) documenta a reprodução controlada do timeout de inicialização do Chromium e os limites da comparação entre CachyOS e o Ubuntu da CI.
