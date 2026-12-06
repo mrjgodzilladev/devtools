@@ -1,93 +1,341 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
+import { resolve } from 'node:path'
 import { preview } from '../scripts/preview.mjs'
 
-const base = 'http://127.0.0.1:9515'
-const main = 'http://127.0.0.1:4173/devtools/'
 const elementKey = 'element-6066-11e4-a52e-4f735466cecf'
+const commandTimeout = 10_000
+const sessionTimeout = 30_000
+const output = resolve(process.env.E2E_OUTPUT_DIR ?? 'artifacts/e2e')
 
 async function until(assertion) {
-  const deadline = Date.now() + 5_000
+  const deadline = performance.now() + 5_000
   for (;;) {
     try {
       return await assertion()
     } catch (error) {
-      if (Date.now() >= deadline) throw error
+      if (error.code !== 'ERR_ASSERTION' || performance.now() >= deadline)
+        throw error
       await pause(100)
     }
   }
 }
 
-async function driver(
-  path,
-  data,
-  method = data === undefined ? 'GET' : 'POST',
-) {
-  const endpoint = path.replace(/(\/session\/)[^/]+/, '$1:id')
-  const response = await fetch(base + path, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(data),
-    signal: AbortSignal.timeout(10_000),
-  }).catch((cause) => {
-    throw new Error(`WebDriver ${method} ${endpoint} failed`, { cause })
-  })
-  const { value } = await response.json()
-  if (!response.ok)
-    throw new Error(value?.message ?? 'WebDriver request failed.')
-  return value
+function webdriver(base, signal, record = () => {}) {
+  return async function driver(
+    path,
+    data,
+    method = data === undefined ? 'GET' : 'POST',
+    timeout = path === '/session' && method === 'POST'
+      ? sessionTimeout
+      : commandTimeout,
+  ) {
+    const endpoint = path
+      .replace(/(\/session\/)[^/]+/, '$1:id')
+      .replace(/(\/element\/)[^/]+/, '$1:id')
+    const started = performance.now()
+    try {
+      const response = await fetch(base() + path, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+      })
+      const { value } = await response.json()
+      if (!response.ok) {
+        const error = new Error(value?.message ?? response.statusText)
+        if (value?.stacktrace) error.stack += '\n' + value.stacktrace
+        throw error
+      }
+      return value
+    } catch (cause) {
+      throw new Error(`WebDriver ${method} ${endpoint} failed`, { cause })
+    } finally {
+      record({
+        method,
+        endpoint,
+        durationMs: Math.round(performance.now() - started),
+      })
+    }
+  }
 }
 
-test(
-  'production journey, privacy and responsive layout',
-  { timeout: 120_000 },
-  async (context) => {
-    const downloads = await mkdtemp(join(tmpdir(), 'devtools-e2e-'))
-    context.after(() => rm(downloads, { recursive: true, force: true }))
-    const server = preview()
-    context.after(() => server.close())
-    await once(server, 'listening')
-    const child = spawn(
-      process.env.CHROMEDRIVER ?? 'chromedriver',
-      ['--port=9515'],
-      { stdio: 'inherit' },
-    )
-    context.after(() => child.kill())
-    await once(child, 'spawn')
-    await until(() => driver('/status'))
-    const { sessionId } = await driver('/session', {
-      capabilities: {
-        alwaysMatch: {
-          browserName: 'chrome',
-          'goog:chromeOptions': {
-            prefs: {
-              'download.default_directory': downloads,
-              'download.prompt_for_download': false,
-            },
-            binary: process.env.CHROME_BINARY ?? '/usr/bin/chromium',
-            args: [
-              '--headless',
-              '--disable-dev-shm-usage',
-              '--window-size=1440,1000',
-            ],
-          },
-          'goog:loggingPrefs': { browser: 'ALL' },
-        },
-      },
+function startDriver(binary, logFile) {
+  const child = spawn(binary, ['--port=0'], {
+    detached: true,
+    env: { ...process.env, CHROME_LOG_FILE: logFile },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let log = ''
+  let port
+  let spawnError
+  child.on('error', (error) => {
+    spawnError = error
+  })
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8')
+    stream.on('data', (chunk) => {
+      log = (log + chunk).slice(-16_384)
+      port ??= log.match(/started successfully on port (\d+)\.\r?\n/)?.[1]
     })
-    const session = '/session/' + sessionId
-    context.after(() => driver(session, undefined, 'DELETE').catch(() => {}))
+  }
+  const closed = new Promise((resolve) => child.once('close', resolve))
+  const signalGroup = (signal) => {
+    if (!child.pid) return
+    try {
+      process.kill(-child.pid, signal)
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error
+    }
+  }
+  return {
+    log: () => log,
+    async address() {
+      const deadline = AbortSignal.timeout(5_000)
+      while (!port) {
+        if (spawnError) throw spawnError
+        if (child.exitCode !== null || child.signalCode)
+          throw new Error('ChromeDriver exited before binding a port')
+        await pause(25, undefined, { signal: deadline })
+      }
+      return `http://127.0.0.1:${port}`
+    },
+    async close() {
+      signalGroup('SIGTERM')
+      await Promise.race([closed, pause(2_000, undefined, { ref: false })])
+      signalGroup('SIGKILL')
+      await Promise.race([
+        closed,
+        pause(2_000, undefined, { ref: false }).then(() => {
+          throw new Error('ChromeDriver did not close')
+        }),
+      ])
+    },
+  }
+}
+
+function withBrowser(journey) {
+  return async () => {
+    const signal = AbortSignal.timeout(105_000)
+    const chrome = process.env.CHROME_BINARY ?? '/usr/bin/chromium'
+    const driverBinary = process.env.CHROMEDRIVER ?? 'chromedriver'
+    const version = (binary) => {
+      try {
+        return execFileSync(binary, ['--version'], {
+          encoding: 'utf8',
+          timeout: 2_000,
+        }).trim()
+      } catch (error) {
+        return error.message
+      }
+    }
+    const environment = {
+      node: process.version,
+      platform: process.platform,
+      chrome: version(chrome),
+      chromedriver: version(driverBinary),
+    }
+    console.log(JSON.stringify(environment))
+    let directory
+    let server
+    let service
+    let address
+    let main
+    let session
+    let operation
+    let route = null
+    let stage = 'preview'
+    let failed = false
+    const driver = webdriver(
+      () => address,
+      signal,
+      (value) => {
+        operation = value
+      },
+    )
+    const cleanupDriver = webdriver(() => address, new AbortController().signal)
+    try {
+      directory = await mkdtemp(join(tmpdir(), 'devtools-e2e-'))
+      server = preview(0)
+      await once(server, 'listening', { signal: AbortSignal.timeout(5_000) })
+      main = `http://127.0.0.1:${server.address().port}/devtools/`
+      const response = await fetch(main, {
+        method: 'HEAD',
+        signal: AbortSignal.timeout(2_000),
+      })
+      assert.equal(
+        response.status,
+        200,
+        'production preview must serve the built index',
+      )
+      stage = 'ChromeDriver readiness'
+      service = startDriver(driverBinary, join(directory, 'chrome.log'))
+      address = await service.address()
+      assert.equal(
+        (await driver('/status', undefined, 'GET', 2_000)).ready,
+        true,
+      )
+      stage = 'create Chromium session'
+      const { sessionId, capabilities } = await driver('/session', {
+        capabilities: {
+          alwaysMatch: {
+            browserName: 'chrome',
+            'goog:chromeOptions': {
+              prefs: {
+                'download.default_directory': directory,
+                'download.prompt_for_download': false,
+              },
+              binary: chrome,
+              args: [
+                '--headless',
+                '--disable-dev-shm-usage',
+                '--force-prefers-reduced-motion',
+                '--enable-logging',
+                `--user-data-dir=${join(directory, 'profile')}`,
+                '--window-size=1440,1000',
+              ],
+            },
+            'goog:loggingPrefs': { browser: 'ALL' },
+          },
+        },
+      })
+      session = '/session/' + sessionId
+      environment.browserVersion = capabilities.browserVersion
+      console.log(
+        `Chromium session created in ${operation.durationMs} ms (browser ${capabilities.browserVersion})`,
+      )
+      assert.ok(sessionId)
+      await journey({
+        driver,
+        session,
+        main,
+        directory,
+        checkpoint(next, nextRoute = route) {
+          stage = next
+          route = nextRoute
+        },
+      })
+      stage = 'close Chromium session'
+      await driver(session, undefined, 'DELETE', 3_000)
+      session = undefined
+    } catch (error) {
+      failed = true
+      const report = {
+        environment,
+        stage,
+        route,
+        operation,
+        error: error.stack ?? String(error),
+        cause: error.cause?.stack,
+        driverLog: service?.log(),
+      }
+      try {
+        const failures = join(output, 'failure')
+        await mkdir(failures, { recursive: true })
+        if (directory)
+          report.chromeLog = await readFile(
+            join(directory, 'chrome.log'),
+            'utf8',
+          ).then(
+            (log) => log.slice(-16_384),
+            () => undefined,
+          )
+        if (session) {
+          const diagnostics = [
+            [
+              'currentUrl',
+              () => cleanupDriver(session + '/url', undefined, 'GET', 1_000),
+            ],
+            [
+              'browserLog',
+              () =>
+                cleanupDriver(
+                  session + '/log',
+                  { type: 'browser' },
+                  'POST',
+                  1_000,
+                ),
+            ],
+            [
+              'screenshot',
+              async () => {
+                const png = await cleanupDriver(
+                  session + '/screenshot',
+                  undefined,
+                  'GET',
+                  2_000,
+                )
+                await writeFile(
+                  join(failures, 'failure.png'),
+                  Buffer.from(png, 'base64'),
+                )
+                return 'failure.png'
+              },
+            ],
+          ]
+          for (const [key, collect] of diagnostics)
+            report[key] = await collect().catch((failure) => failure.message)
+        }
+        await writeFile(
+          join(failures, 'report.json'),
+          JSON.stringify(report, null, 2),
+        )
+      } catch (diagnosticError) {
+        console.error('Diagnostic collection failed:', diagnosticError)
+      }
+      console.error(JSON.stringify(report))
+      throw error
+    } finally {
+      if (session)
+        await cleanupDriver(session, undefined, 'DELETE', 2_000).catch(() => {})
+      const cleanup = []
+      if (service) cleanup.push(service.close())
+      if (server)
+        cleanup.push(
+          new Promise((resolve) => {
+            server.close(resolve)
+            server.closeAllConnections()
+          }),
+        )
+      const results = await Promise.allSettled(cleanup)
+      if (directory)
+        results.push(
+          ...(await Promise.allSettled([
+            rm(directory, { recursive: true, force: true, maxRetries: 2 }),
+          ])),
+        )
+      const errors = results
+        .filter(({ status }) => status === 'rejected')
+        .map(({ reason }) => reason)
+      if (errors.length) {
+        console.error('E2E cleanup failed:', errors)
+        if (!failed) throw new AggregateError(errors, 'E2E cleanup failed')
+      }
+    }
+  }
+}
+
+const browserTest = (name, journey) =>
+  test(name, { timeout: 120_000 }, withBrowser(journey))
+
+browserTest(
+  'production journey, privacy and responsive layout',
+  async ({ driver, session, main, directory: downloads, checkpoint }) => {
     const execute = (script, ...args) =>
       driver(session + '/execute/sync', { script, args })
-    const navigate = (route) => driver(session + '/url', { url: main + route })
+    const navigate = (route) => {
+      checkpoint('navigate', route || '/')
+      return driver(session + '/url', { url: main + route })
+    }
     const located = (selector) =>
       until(async () => {
+        checkpoint('visible element ' + selector)
         const entries = await driver(session + '/elements', {
           using: 'css selector',
           value: selector,
@@ -96,7 +344,7 @@ test(
           const id = entry[elementKey]
           if (await driver(session + '/element/' + id + '/displayed')) return id
         }
-        throw new Error('Visible element unavailable: ' + selector)
+        assert.fail('Visible element unavailable: ' + selector)
       })
     const click = async (selector) =>
       driver(session + '/element/' + (await located(selector)) + '/click', {})
@@ -105,23 +353,17 @@ test(
         text,
       })
     const body = (text) =>
-      until(async () =>
-        assert.match(await execute('return document.body.innerText'), text),
-      )
-    const screenshots = 'docs/screenshots'
+      until(async () => {
+        checkpoint('wait for rendered text ' + text)
+        assert.match(await execute('return document.body.innerText'), text)
+      })
+    const screenshots = join(output, 'success')
     await mkdir(screenshots, { recursive: true })
     const capture = async (file) => {
-      await driver(session + '/execute/async', {
-        script: `
-          const done = arguments[arguments.length - 1]
-          requestAnimationFrame(() => {
-            const running = document.getAnimations().filter(animation =>
-              animation.playState === 'running' && animation.effect?.getTiming().iterations !== Infinity)
-            Promise.allSettled(running.map(animation => animation.finished)).then(() => done())
-          })
-        `,
-        args: [],
-      })
+      checkpoint('capture ' + file)
+      await execute(
+        'return document.documentElement.getBoundingClientRect().width',
+      )
       return writeFile(
         `${screenshots}/${file}.png`,
         Buffer.from(await driver(session + '/screenshot'), 'base64'),
@@ -130,6 +372,13 @@ test(
 
     await navigate('')
     await body(/Productivity Studio/)
+    assert.equal(
+      await execute(
+        "return matchMedia('(prefers-reduced-motion: reduce)').matches",
+      ),
+      true,
+    )
+
     await navigate('#/tools')
     await body(/All tools/)
     assert.equal(
@@ -155,7 +404,7 @@ test(
     await type('dialog input', 'JSON')
     await type('dialog input', '\uE007')
     await body(/JSON Formatter/)
-    await until(() => located('textarea'))
+    await located('textarea')
     await click('.pane-head button')
     await click('button[type=submit]')
     await body(/9007199254740993/)
@@ -200,7 +449,7 @@ test(
       'dark',
     )
 
-    await until(() => located('textarea'))
+    await located('textarea')
     await type(
       'textarea',
       '{"value":"<em data-devtools-probe>plain text</em>"}',
@@ -224,7 +473,7 @@ test(
 
     await navigate('#/tools/regex')
     await body(/Testador de regex/)
-    await until(() => located('textarea'))
+    await located('textarea')
     await click('.pane-head button')
     await click('button[type=submit]')
     await body(/2 correspondências/)
@@ -234,7 +483,7 @@ test(
     )
     await click('button[type=submit]')
     await body(/demorou demais/)
-    await until(() => located('form [role=alert]'))
+    await located('form [role=alert]')
     await capture('regex-timeout')
     assert.equal(await execute('return window.terminated'), true)
     await click('button[type=submit]')
@@ -261,7 +510,7 @@ test(
     for (const [id, input, expected] of cases) {
       await navigate('#/tools/' + id)
       const bench = `.workbench[data-tool="${id}"]`
-      await until(() => located(bench))
+      await located(bench)
       if (input !== null) {
         const control = ['color', 'timestamp'].includes(id)
           ? 'input[type=text]'
@@ -289,7 +538,7 @@ test(
         }[route],
       )
       if (route === 'favorites')
-        await until(() => located('.catalog a[href="#/tools/json"]'))
+        await located('.catalog a[href="#/tools/json"]')
       await capture(route)
     }
 
@@ -342,6 +591,7 @@ test(
       }
     }
     const action = async (label) => {
+      checkpoint('action ' + label)
       const selector = await execute(
         `
         const button = [...document.querySelectorAll('button')].find(item =>
@@ -377,7 +627,7 @@ test(
     await selectOption('[aria-label=Idioma]', 'en')
     await selectOption('[aria-label=Theme]', 'light')
     await action('New tab')
-    await until(() => located('.workbench[data-tool=json] textarea'))
+    await located('.workbench[data-tool=json] textarea')
     await type(
       '.workbench[data-tool=json] textarea',
       '{"fictional":"orchard-sample","count":3}',
@@ -538,9 +788,14 @@ test(
     console.log(JSON.stringify({ browserMetrics }))
     await action('Download JSON')
     const recipeFile = join(downloads, 'devtools-recipe.json')
-    const recipe = await until(async () =>
-      JSON.parse(await readFile(recipeFile, 'utf8')),
-    )
+    const recipe = await until(async () => {
+      checkpoint('download recipe')
+      const raw = await readFile(recipeFile, 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+        assert.fail('The recipe download has not finished')
+      })
+      return JSON.parse(raw)
+    })
     assert.equal(recipe.version, 1)
     assert.deepEqual(
       recipe.stages.map(({ id }) => id),
@@ -554,6 +809,38 @@ test(
       ),
       false,
     )
+    checkpoint('concurrent recipe import')
+    assert.equal(
+      await execute(
+        `
+        const input = document.querySelector('input[type=file]')
+        let reads = 0
+        const first = new File([], 'sample.json')
+        const second = new File([], 'ignored.json')
+        first.arrayBuffer = () => {
+          reads++
+          return new Promise(resolve => {
+            window.finishRecipeRead = () => resolve(new TextEncoder().encode(arguments[0]).buffer)
+          })
+        }
+        second.arrayBuffer = async () => {
+          reads++
+          return new TextEncoder().encode('invalid recipe').buffer
+        }
+        for (const file of [first, second]) {
+          const files = new DataTransfer()
+          files.items.add(file)
+          input.files = files.files
+          input.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+        return reads
+      `,
+        JSON.stringify(recipe),
+      ),
+      1,
+    )
+    await execute('window.finishRecipeRead()')
+    await body(/Recipe loaded for review/)
     await navigate('#/privacy')
     await action('Clear workspace')
     await body(/Workspace cleared/)

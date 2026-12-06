@@ -6,6 +6,9 @@
 - Import and download validated recipe files, duplicate stages and bound aggregate intermediate output.
 - Save named workspace layouts and filter structural and textual changes.
 - Verify the build on Node.js 24 and 26 in GitHub Actions.
+- Give Chromium session startup its own deadline and publish browser diagnostics on E2E failures.
+- Guard recipe import against concurrent reads and discard pending imports when the workspace is cleared.
+- Check the stylesheet side-effect import with a file-specific TypeScript declaration.
 
 ## Previous changes
 

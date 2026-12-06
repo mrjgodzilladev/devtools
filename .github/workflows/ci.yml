@@ -38,13 +38,20 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run check
       - run: npm run test:coverage
-      - run: npm run test:e2e
+      - id: e2e
+        run: npm run test:e2e
         env:
           CHROME_BINARY: /usr/bin/google-chrome
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-screenshots-node-${{ matrix.node }}
-          path: docs/screenshots
+          path: artifacts/e2e/success
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.e2e.outcome == 'failure'
+        with:
+          name: browser-diagnostics-node-${{ matrix.node }}
+          path: artifacts/e2e/failure
           retention-days: 7
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         if: matrix.node == 24 && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish

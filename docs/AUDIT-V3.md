@@ -10,3 +10,9 @@
 - **Escopo.** O teste de navegador cobre Chromium no loopback e caminho de projeto. Firefox, Safari, leitor de tela e cabeçalhos em um host Pages ativo dependem de validação adicional.
 - **Dependências.** O lockfile da candidata passou em `npm audit --audit-level=high` com zero vulnerabilidades reportadas. O escopo cobre as dependências resolvidas e os avisos disponíveis no registro consultado.
 - **Acessibilidade.** Axe-core 4.14.1 encontrou um atributo ARIA indevido no pipeline. Após a correção, workspace, pipeline, diff e Privacy Center tiveram zero violações detectadas nas regras selecionadas. Contraste ficou incompleto para revisão manual. A avaliação automatizada não estabelece conformidade com WCAG.
+
+## Hotfix de confiabilidade
+
+- **DT-01** permanece indeterminado. **DT-02** permanece em observação separada. A falha localizada em **DT-09** ocorreu na criação da sessão, antes do carregamento do aplicativo. A causa do atraso no runner segue desconhecida. [Relatório do hotfix](HOTFIX-V3.md)
+- A importação de receitas mantém apenas uma leitura de arquivo em andamento. Limpar o workspace ou desmontar o pipeline invalida a leitura pendente e seus efeitos sobre o editor.
+- O E2E usa um perfil temporário e dados fictícios. Capturas e logs de falha ficam em diretório ignorado pelo Git. O teste com Chromium em CachyOS complementa a conferência posterior no Ubuntu 24.04 da CI.

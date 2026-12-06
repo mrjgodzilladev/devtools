@@ -54,6 +54,7 @@ export default function Pipeline({
   const [failure, setFailure] = useState<{ index: number; code: string }>()
   const [busy, setBusy] = useState(false)
   const [reading, setReading] = useState(false)
+  const pendingImport = useRef<File | undefined>(undefined)
   const [complete, setComplete] = useState(false)
   const current = useRef<{ worker: Worker; timer: number } | undefined>(
     undefined,
@@ -68,7 +69,13 @@ export default function Pipeline({
     window.clearTimeout(current.current.timer)
     current.current = undefined
   }
-  useEffect(() => stop, [])
+  useEffect(
+    () => () => {
+      stop()
+      pendingImport.current = undefined
+    },
+    [],
+  )
   useEffect(() => {
     stop()
     setBusy(false)
@@ -133,17 +140,23 @@ export default function Pipeline({
   }
 
   async function importFile(file: File) {
+    if (pendingImport.current || current.current) return
+    pendingImport.current = file
     setReading(true)
     try {
       if (file.size > recipeLimit * 3) throw new Error('limit')
       const raw = new TextDecoder('utf-8', { fatal: true }).decode(
         await file.arrayBuffer(),
       )
-      importRecipe(raw)
+      if (pendingImport.current === file) importRecipe(raw)
     } catch {
-      setStatus(t('Invalid recipe.', 'Receita inválida.'))
+      if (pendingImport.current === file)
+        setStatus(t('Invalid recipe.', 'Receita inválida.'))
     } finally {
-      setReading(false)
+      if (pendingImport.current === file) {
+        pendingImport.current = undefined
+        setReading(false)
+      }
     }
   }
 

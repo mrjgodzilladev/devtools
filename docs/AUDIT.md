@@ -106,3 +106,5 @@ A revisão de código focou em quatro pontos. Engenharia e segurança conferiram
 - Limites da revisão: Chromium local, sem certificação WCAG, Safari ou Firefox, verificação independente dos binários de dependências ou medição de memória em dispositivos reais. Processamento local não protege dados acessíveis por extensões, sistema, clipboard ou arquivos exportados.
 
 Os resultados da geração atual constam na [auditoria V3](AUDIT-V3.md).
+
+O [hotfix V3](HOTFIX-V3.md) documenta a reprodução controlada do timeout de inicialização do Chromium e os limites da comparação entre CachyOS e o Ubuntu da CI.

@@ -410,15 +410,19 @@ test('text and JSON diff report additions, removals and changes within limits', 
 test('studio preferences save only registered recipe options and tool IDs', async () => {
   const { loadStudioPreferences, saveStudioPreferences, studioKey } =
     await import('../src/preferences.ts')
-  const previous = globalThis.localStorage
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   let stored
-  globalThis.localStorage = {
+  const storage = {
     getItem: () => stored,
     setItem: (key, value) => {
       assert.equal(key, studioKey)
       stored = value
     },
   }
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: storage,
+  })
   try {
     const stages = [{ id: 'json.minify', enabled: true, option: '' }]
     assert.deepEqual(loadStudioPreferences(), { recipes: [], layouts: [] })
@@ -459,8 +463,22 @@ test('studio preferences save only registered recipe options and tool IDs', asyn
       layouts: [{ name: 'Workspace', tools: ['hash'] }],
       recipes: [],
     })
+    stored = '{"layouts":[],"workspace":["hash"]}'
+    assert.deepEqual(loadStudioPreferences().layouts, [])
+    stored =
+      '{"layouts":[{"name":"Unicode 雪","tools":["hash"]},{"name":"Unicode 雪","tools":["json"]},{"name":"\\u202ebad","tools":["json"]}]}'
+    assert.deepEqual(loadStudioPreferences().layouts, [
+      { name: 'Unicode 雪', tools: ['hash'] },
+    ])
+    stored = 'invalid JSON'
+    assert.deepEqual(loadStudioPreferences(), { recipes: [], layouts: [] })
+    storage.setItem = () => {
+      throw new Error('quota')
+    }
+    assert.equal(saveStudioPreferences({ recipes: [], layouts: [] }), false)
   } finally {
-    globalThis.localStorage = previous
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else delete globalThis.localStorage
   }
 })
 
@@ -511,4 +529,36 @@ test('diff keeps edits separated by an unchanged anchor and bounds dense compari
   const sample = (char) => Array(1000).fill(char.repeat(98)).join('\n')
   const changes = diffText(sample('a'), sample('b'))
   assert.equal(changes.length, 1999)
+})
+
+test('operation dispatch rejects invalid options and enforces operation limits', async () => {
+  const { executeOperation, parseRecipe, recipeLimit, stageLimit } =
+    await import('../src/studio/operations.ts')
+  assert.throws(() => executeOperation('unknown', ''), { message: 'operation' })
+  assert.throws(() => executeOperation('url.encode', 'a', 'extra'), {
+    message: 'operation',
+  })
+  assert.throws(() => executeOperation('url.encode', 'a'.repeat(100_001)), {
+    message: 'limit',
+  })
+  assert.throws(() => parseRecipe(' '.repeat(recipeLimit + 1)), {
+    message: 'limit',
+  })
+  const stage = { id: 'url.encode', enabled: true, option: '' }
+  const raw = (count) =>
+    JSON.stringify({ version: 1, stages: Array(count).fill(stage) })
+  assert.equal(parseRecipe(raw(stageLimit)).length, stageLimit)
+  assert.throws(() => parseRecipe(raw(stageLimit + 1)), { message: 'recipe' })
+})
+
+test('Unicode transformations preserve valid pairs and classify malformed input', () => {
+  assert.equal(encodeBase64('𐐷'), '8JCQtw==')
+  assert.throws(() => encodeBase64('\udfff'), { message: 'unicode' })
+  assert.throws(() => decodeBase64('////'), { message: 'utf8' })
+  assert.throws(() => decodeBase64('YR=='), { message: 'base64' })
+  assert.throws(
+    () =>
+      formatJson('['.repeat(90) + '0,'.repeat(2_000) + '0' + ']'.repeat(90), 4),
+    { message: 'limit' },
+  )
 })

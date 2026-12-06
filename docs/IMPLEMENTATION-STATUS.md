@@ -23,6 +23,12 @@
 - Node 24.23.0 e 26.13.1 passaram nos checks com 24 testes unitários e quatro de integração. Chromium/ChromeDriver 158 passou no E2E com sandbox, em `/devtools/`. Axe-core executado em quatro telas.
 - A investigação de CI e a candidata estão prontas para revisão local. A próxima ação externa, quando autorizada, é executar o workflow no GitHub e conferir os dois jobs da matriz. Contraste manual, Firefox, Safari, leitor de tela e medidas por processo de worker seguem pendentes.
 
+## Hotfix 3.0.0-beta.1
+
+- Diagnóstico da falha remota localizada em `POST /session`, orçamento específico de inicialização e artefatos de falha no workflow.
+- Regressões de importação concorrente, preferências, limites e Unicode. A prática de execução e os resultados ficam no [relatório do hotfix](HOTFIX-V3.md).
+- A aprovação remota do hotfix depende de uma nova execução da matriz.
+
 ## Histórico de referência
 
 ### Checkpoint V2
